@@ -40,7 +40,7 @@
     <td width="50%" valign="top">
       <img src="docs/images/split.png" alt="Two folders next to each other"><br>
       <b>Split view</b><br>
-      Two folders side by side (<kbd>Ctrl</kbd>+<kbd>\</kbd>). Drag between them, or copy and move with <kbd>F7</kbd> and <kbd>F8</kbd>.
+      Two folders side by side (<kbd>Ctrl</kbd>+<kbd>&#92;</kbd>). Drag between them, or copy and move with <kbd>F7</kbd> and <kbd>F8</kbd>.
     </td>
     <td width="50%" valign="top">
       <img src="docs/images/jump.png" alt="The command box listing themes"><br>
@@ -89,7 +89,7 @@
 |---|---|
 | <kbd>Ctrl</kbd>+<kbd>K</kbd> | Go to a folder, find a file, run a command |
 | <kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>Ctrl</kbd>+<kbd>L</kbd> | Search / type a path |
-| <kbd>Ctrl</kbd>+<kbd>\</kbd>, <kbd>F6</kbd> | Split view, switch sides |
+| <kbd>Ctrl</kbd>+<kbd>&#92;</kbd>, <kbd>F6</kbd> | Split view, switch sides |
 | <kbd>F7</kbd> / <kbd>F8</kbd> | Copy / move to the other side |
 | <kbd>Space</kbd> | Quick look |
 | <kbd>Ctrl</kbd>+<kbd>T</kbd> / <kbd>W</kbd> / <kbd>Shift</kbd>+<kbd>T</kbd> | New tab / close it / bring it back |
@@ -117,9 +117,9 @@ cmake --build build
 
 Every push is also built by [GitHub Actions](.github/workflows/build.yml).
 
-## More apps in the same style
+## Made by
 
-[EarShape EQ](https://github.com/ExecPath7/EarShapeEQ), an equalizer for your headphones and mic · [Pulse](https://github.com/ExecPath7/Pulse), a task manager
+ExecPath7, with a lot of help from Claude, Anthropic's AI: I decide what Shelf should do and test it on my PC, Claude writes the code. It matches my other apps, [EarShape EQ](https://github.com/ExecPath7/EarShapeEQ) and [Pulse](https://github.com/ExecPath7/Pulse).
 
 ## License
 
