@@ -1,0 +1,102 @@
+#pragma once
+#include "ui.h"
+#include <shlobj.h>
+
+constexpr uint64_t UNKNOWN = ~0ull;
+struct Ent {
+    wstring name, dir;                  // dir has no trailing backslash, except for a drive root
+    uint64_t size = 0, time = 0; DWORD attr = 0; unsigned group = 0;      // group: which set of copies it belongs to, in the duplicate finder
+    bool folder() const { return attr & FILE_ATTRIBUTE_DIRECTORY; }
+    wstring path() const;
+};
+enum { M_LISTED = WM_APP + 1, M_FOUND, M_PIXELS, M_OPDONE, M_SHELL, M_PENDING, M_DETAIL, M_DRIVES, M_OPEN, M_ZIPPED, M_DUPS, M_HASHED, M_MEDIA };
+struct Zipped { wstring path, error; bool out; };
+
+// ---------- paths ----------
+wstring Join(const wstring& dir, const wstring& name);
+wstring Parent(const wstring& p);       // "" above a drive or share
+wstring Leaf(const wstring& p);
+wstring Ext(const wstring& name);       // lower case with the dot, "" for none
+bool IsDir(const wstring& p);
+bool Exists(const wstring& p);
+wstring Known(REFKNOWNFOLDERID id);
+wstring Nice(const wstring& p);         // "Local Disk (C:)" for drives, the folder name for the rest
+wstring TypeName(const Ent& e);
+wstring When(uint64_t t, bool full = false);
+void SortEnts(std::vector<Ent>& v, int by, bool desc, bool folders = true);     // 0 name, 1 modified, 2 type, 3 size
+
+// ---------- reading folders ----------
+struct Listed { unsigned gen; wstring path, error; std::vector<Ent> items; };
+void ListAsync(const wstring& path, unsigned gen, bool hidden, int sort, bool desc);
+struct Found { unsigned gen; std::vector<Ent> items; uint64_t total; bool done; };
+void ScanAsync(std::vector<wstring> roots, const wstring& text, const wstring& exts, unsigned gen);   // plain search, when Everything isn't there
+void StopScan();
+struct DupFound { unsigned gen; std::vector<Ent> items; uint64_t n; int step; bool done; };      // step 0: n files seen so far, 1: n percent compared, 2: finished
+void DupsAsync(const wstring& root, unsigned gen);
+void StopDups();
+std::string HashFile(const wstring& path, uint64_t most = ~0ull, const std::function<bool()>& stop = {}, uint64_t* id = nullptr);
+wstring Hex(const std::string& s);
+void HashAsync(const wstring& path);
+
+struct Drive { wstring root, name; uint64_t total = 0, free = 0; UINT type = 0; };
+void DrivesAsync();
+void NameDrives(const std::vector<Drive>& v);
+
+// ---------- icons, thumbnails and previews ----------
+std::shared_ptr<const Pixels> FileIcon(const Ent& e, bool big);         // null until it is ready
+std::shared_ptr<const Pixels> Thumb(const Ent& e, int px);              // pictures, videos, PDFs...; null when there is none (yet)
+bool HasThumb(const Ent& e);
+std::shared_ptr<const Pixels> Peek(const Ent& folder);                  // the first picture inside a folder, if there is one
+void PixelsArrived(LPARAM l);
+void ForgetPictures();
+struct Detail { wstring path, text, extra; };
+void DetailAsync(const Ent& e);
+
+// ---------- music and video ----------
+struct MediaState { bool ready = false, failed = false, paused = false, video = false; double at = 0, length = 0; float volume = 1; };
+bool MediaKind(const wstring& ext, bool& video);
+void MediaPlay(const wstring& path); void MediaStop(); void MediaToggle(); void MediaSeek(double s); void MediaVolume(float v); void MediaPlace(D2D1_RECT_F r); MediaState MediaNow();
+
+// ---------- changing files ----------
+struct Op { enum Kind { Copy, Move, Delete, Rename, NewFolder, NewFile } kind; std::vector<wstring> src; wstring to, name; std::vector<wstring> names; bool forever = false, undo = false; };
+struct OpDone { Op op; bool ok, cancelled; std::vector<std::pair<wstring, wstring>> made; };     // from, to
+void RunOp(Op op);
+bool RunOpNow(Op& op, OpDone& r);       // the same, on this thread
+int SelfTest(const wstring& report);
+int RestoreDeleted(const std::vector<wstring>& paths);
+void ToClipboard(const std::vector<wstring>& p, bool cut);
+bool ClipboardHasFiles();
+bool FromClipboard(std::vector<wstring>& p, bool& cut);
+void CopyText(const wstring& s);
+wstring SaveClipboard(const wstring& dir);       // a copied picture or text becomes a file; "" when there is neither
+void ZipAsync(const std::vector<wstring>& p);
+void UnzipAsync(const wstring& p);
+bool Archive(const wstring& name);
+
+void ViewChanged();
+
+// ---------- Windows' shell ----------
+bool OpenPath(const wstring& p, const wstring& dir = L"", const wchar_t* verb = nullptr);
+wstring LinkTarget(const wstring& p);
+void NativeMenu(const std::vector<wstring>& p, const wstring& folder, POINT at, bool background);
+bool NativeMenuMessage(UINT m, WPARAM w, LPARAM l, LRESULT& out);
+void OpenWith(const wstring& p);
+void Properties(const std::vector<wstring>& p);
+void Watch(const wstring& path, const wstring& other = L"");
+void DragOut(const std::vector<wstring>& p);
+void InitDrop();
+void EndDrop();
+// asked by the drop code: the folder under the pointer ("" when there is none)
+wstring DropFolderAt(POINT screen);
+void DropHover(bool on);
+
+// ---------- Everything (voidtools.com) ----------
+enum EvState { EV_MISSING, EV_STOPPED, EV_LOADING, EV_READY };
+EvState EvCheck();
+bool EvStart();
+bool EvHasFolderSizes();
+enum EvKind { Q_SEARCH = 1, Q_SIZES, Q_RECENT, Q_JUMP };
+bool EvQuery(EvKind kind, unsigned gen, const wstring& text, int sort, bool desc, DWORD max, DWORD offset = 0);
+struct EvReply { EvKind kind; unsigned gen; DWORD total, offset; std::vector<Ent> items; };
+bool EvMessage(const COPYDATASTRUCT* c, EvReply& out);       // true when it was an answer for us
+wstring EvInside(const wstring& folder);     // the search text for "in this folder and below"

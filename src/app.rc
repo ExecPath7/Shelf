@@ -1,0 +1,17 @@
+#include <windows.h>
+1 ICON "shelf.ico"
+1 RT_MANIFEST "app.manifest"
+1 VERSIONINFO
+FILEVERSION 0,5,0,0
+PRODUCTVERSION 0,5,0,0
+BEGIN
+  BLOCK "StringFileInfo" BEGIN BLOCK "040904b0" BEGIN
+    VALUE "FileDescription", "Shelf"
+    VALUE "ProductName", "Shelf"
+    VALUE "FileVersion", "0.5.0"
+  END END
+  BLOCK "VarFileInfo" BEGIN VALUE "Translation", 0x409, 1200 END
+END
+10 10 "fonts/Inter-Regular.ttf"
+11 10 "fonts/Inter-Medium.ttf"
+12 10 "fonts/Inter-SemiBold.ttf"

@@ -1,0 +1,6 @@
+build/
+*.exe
+*.obj
+Shelf-test.txt
+Thumbs.db
+desktop.ini
