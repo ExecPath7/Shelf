@@ -53,8 +53,8 @@ int SelfTest(const wstring& report) {
     {
         const wstring b = L"Software\\Shelf selftest"; auto get = [&](const wchar_t* k) { wchar_t t[600]{}; DWORD n = sizeof t; RegGetValueW(HKEY_CURRENT_USER, (b + k).c_str(), nullptr, RRF_RT_REG_SZ, nullptr, t, &n); return wstring(t); };
         RegDeleteTreeW(HKEY_CURRENT_USER, b.c_str()); RegSetKeyValueW(HKEY_CURRENT_USER, (b + L"\\Drive\\shell").c_str(), nullptr, REG_SZ, L"Other", 12); const wchar_t* we = L"\\CLSID\\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\\shell\\opennewwindow\\command";
-        SetDefault(true, b); bool on = IsDefault(b) && InExplorer(b) && get(L"\\Drive\\shell") == L"Shelf" && get(we).find(L"elf") != wstring::npos; SetDefault(true, b);
-        SetDefault(false, b); bool off = !IsDefault(b) && get(L"\\Directory\\shell").empty() && get(L"\\Drive\\shell") == L"Other" && get(we).empty(); SetDefault(true, b); SetInExplorer(false, b);
+        SetDefault(true, b); bool on = IsDefault(b) && InExplorer(b) && get(L"\\Drive\\shell") == L"Shelf" && !get(we).empty() && get(L"\\Directory\\shell\\open\\command").find(L"%1") != wstring::npos && get(L"\\Drive\\shell\\explore\\command").find(L"%1") != wstring::npos; SetDefault(true, b);
+        SetDefault(false, b); bool off = !IsDefault(b) && get(L"\\Directory\\shell").empty() && get(L"\\Drive\\shell") == L"Other" && get(we).empty() && get(L"\\Directory\\shell\\open\\command").empty() && get(L"\\Drive\\shell\\explore\\command").empty(); SetDefault(true, b); SetInExplorer(false, b);
         Say(on && off && !InExplorer(b) && !IsDefault(b) && get(L"\\Drive\\shell") == L"Other", L"opening folders with Shelf, on and off (in a practice copy)"); RegDeleteTreeW(HKEY_CURRENT_USER, b.c_str());
     }
     Ent e; e.name = L"explorer.exe"; e.dir = L"C:\\Windows"; std::shared_ptr<const Pixels> p; ms = Wait([&] { return bool(p = FileIcon(e, true)); }); Say(p && p->w >= 48, L"program icons", p ? F(L"%d px, %.0f ms", p->w, ms) : L"");

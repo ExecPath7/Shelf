@@ -144,19 +144,25 @@ static wstring Me() { wchar_t me[1024]; GetModuleFileNameW(nullptr, me, 1024); r
 // Puts our value in, and remembers what was there so it can be put back.
 static bool TakeOver(const wstring& k, const wstring& ours) { wstring old; if (ReadS(k, nullptr, old) && old != ours && !old.empty() && !ReadS(k, BEFORE, old)) { ReadS(k, nullptr, old); WriteS(k, BEFORE, old); } return WriteS(k, nullptr, ours); }
 static void GiveBack(const wstring& k) { wstring old; if (ReadS(k, BEFORE, old)) { WriteS(k, nullptr, old); RegDeleteKeyValueW(HKEY_CURRENT_USER, k.c_str(), BEFORE); } else RegDeleteKeyValueW(HKEY_CURRENT_USER, k.c_str(), nullptr); }
+// Commands we own carry a "Shelf" mark, so turning the switch off never removes another program's.
+static void TakeCommand(const wstring& k, const wstring& cmd) { wstring v; if (ReadS(k, L"Shelf", v) || (ReadS(k, nullptr, v) && v.find(L"Shelf.exe") != v.npos)) WriteS(k, nullptr, cmd); else TakeOver(k, cmd); WriteS(k, L"Shelf", L"1"); }
+static void GiveCommand(const wstring& k) {
+    wstring v; if (!ReadS(k, L"Shelf", v) && !(ReadS(k, nullptr, v) && v.find(L"Shelf") != v.npos)) return;
+    GiveBack(k); RegDeleteKeyValueW(HKEY_CURRENT_USER, k.c_str(), L"Shelf"); if (!ReadS(k, nullptr, v)) RegDeleteTreeW(HKEY_CURRENT_USER, k.c_str());
+}
+// Programs such as Steam ask for "open" or "explore" by name instead of using the default.
+static const wchar_t* ASKED[] = {L"\\open", L"\\explore"};
 bool InExplorer(const wstring& base) { wstring v; return ReadS(base + FOLDERS[0] + L"\\Shelf\\command", nullptr, v); }
 bool IsDefault(const wstring& base) { wstring v; return ReadS(base + FOLDERS[0], nullptr, v) && v == L"Shelf" && InExplorer(base); }
 void SetDefault(bool on, const wstring& base) {
     wstring e = base + WINE + L"\\shell\\opennewwindow\\command", v;
     if (on) {
         SetInExplorer(true, base); for (auto f : FOLDERS) TakeOver(base + f, L"Shelf");
-        TakeOver(e, L"\"" + Me() + L"\""); if (!ReadS(e, L"DelegateExecute", v)) WriteS(e, L"DelegateExecute", L"");
+        for (auto f : FOLDERS) for (auto q : ASKED) { TakeCommand(base + f + q + L"\\command", L"\"" + Me() + L"\" \"%1\""); if (q == ASKED[1]) WriteS(base + f + q, L"ProgrammaticAccessOnly", L""); }      // no extra line in the right-click menu
+        TakeCommand(e, L"\"" + Me() + L"\""); if (!ReadS(e, L"DelegateExecute", v)) WriteS(e, L"DelegateExecute", L"");
     } else {
-        for (auto f : FOLDERS) if (ReadS(base + f, nullptr, v) && v == L"Shelf") GiveBack(base + f);
-        if (ReadS(e, nullptr, v) && v.find(L"Shelf") != v.npos) {
-            GiveBack(e);
-            if (!ReadS(e, nullptr, v)) { RegDeleteTreeW(HKEY_CURRENT_USER, e.c_str()); for (auto k : {L"\\shell\\opennewwindow", L"\\shell", L""}) RegDeleteKeyW(HKEY_CURRENT_USER, (base + WINE + k).c_str()); }      // only removes empty ones
-        }
+        for (auto f : FOLDERS) { if (ReadS(base + f, nullptr, v) && v == L"Shelf") GiveBack(base + f); for (auto q : ASKED) { wstring k = base + f + q; GiveCommand(k + L"\\command"); if (!ReadS(k + L"\\command", nullptr, v)) RegDeleteKeyW(HKEY_CURRENT_USER, k.c_str()); } }
+        GiveCommand(e); if (!ReadS(e, nullptr, v)) for (auto k : {L"\\shell\\opennewwindow", L"\\shell", L""}) RegDeleteKeyW(HKEY_CURRENT_USER, (base + WINE + k).c_str());      // only removes empty ones
     }
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 }
@@ -169,7 +175,8 @@ void SetInExplorer(bool on, const wstring& base) {
 }
 // If Shelf.exe was moved, folders would stop opening. Opening it once from its new place puts that right.
 void MendExplorer(const wstring& base) {
-    wstring v; if (!ReadS(base + FOLDERS[0] + L"\\Shelf\\command", nullptr, v) || v.size() < 3 || v[0] != L'"') return; auto q = v.find(L'"', 1); if (q == v.npos || Exists(v.substr(1, q - 1))) return;
+    wstring v; if (IsDefault(base) && !ReadS(base + FOLDERS[0] + L"\\open\\command", L"Shelf", v)) { SetDefault(true, base); return; }      // switched on by an older Shelf
+    if (!ReadS(base + FOLDERS[0] + L"\\Shelf\\command", nullptr, v) || v.size() < 3 || v[0] != L'"') return; auto q = v.find(L'"', 1); if (q == v.npos || Exists(v.substr(1, q - 1))) return;
     if (IsDefault(base)) SetDefault(true, base); else SetInExplorer(true, base);
 }
 static void General() {
