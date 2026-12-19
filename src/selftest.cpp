@@ -50,6 +50,13 @@ int SelfTest(const wstring& report) {
     DrivesAsync(); Wait([] { return g_dr; }); Say(g_dr && !g_dr->empty() && g_dr->front().total, L"drives", g_dr ? F(L"%d", (int)g_dr->size()) : L"");
 
     std::vector<wstring> got; bool cut = false; ToClipboard({he, two}, true); Say(FromClipboard(got, cut) && cut && got.size() == 2 && got[0] == he, L"cut and paste with Windows Explorer's format"); if (OpenClipboard(g_wnd)) { EmptyClipboard(); CloseClipboard(); }
+    {
+        const wstring b = L"Software\\Shelf selftest"; auto get = [&](const wchar_t* k) { wchar_t t[600]{}; DWORD n = sizeof t; RegGetValueW(HKEY_CURRENT_USER, (b + k).c_str(), nullptr, RRF_RT_REG_SZ, nullptr, t, &n); return wstring(t); };
+        RegDeleteTreeW(HKEY_CURRENT_USER, b.c_str()); RegSetKeyValueW(HKEY_CURRENT_USER, (b + L"\\Drive\\shell").c_str(), nullptr, REG_SZ, L"Other", 12); const wchar_t* we = L"\\CLSID\\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\\shell\\opennewwindow\\command";
+        SetDefault(true, b); bool on = IsDefault(b) && InExplorer(b) && get(L"\\Drive\\shell") == L"Shelf" && get(we).find(L"elf") != wstring::npos; SetDefault(true, b);
+        SetDefault(false, b); bool off = !IsDefault(b) && get(L"\\Directory\\shell").empty() && get(L"\\Drive\\shell") == L"Other" && get(we).empty(); SetDefault(true, b); SetInExplorer(false, b);
+        Say(on && off && !InExplorer(b) && !IsDefault(b) && get(L"\\Drive\\shell") == L"Other", L"opening folders with Shelf, on and off (in a practice copy)"); RegDeleteTreeW(HKEY_CURRENT_USER, b.c_str());
+    }
     Ent e; e.name = L"explorer.exe"; e.dir = L"C:\\Windows"; std::shared_ptr<const Pixels> p; ms = Wait([&] { return bool(p = FileIcon(e, true)); }); Say(p && p->w >= 48, L"program icons", p ? F(L"%d px, %.0f ms", p->w, ms) : L"");
     Ent w; for (const wchar_t* x : {L"C:\\Windows\\Web\\Wallpaper\\Windows\\img0.jpg", L"C:\\Windows\\Web\\Screen\\img100.jpg", L"C:\\Windows\\Web\\Screen\\img101.jpg"}) if (Exists(x)) { w.dir = Parent(x); w.name = Leaf(x); w.size = 1; break; }
     if (!w.name.empty()) { p.reset(); ms = Wait([&] { return bool(p = Thumb(w, 256)); }); bool colour = false; if (p) for (auto x : p->px) if ((x & 0xFFFFFF) && (x & 0xFFFFFF) != (p->px[0] & 0xFFFFFF)) { colour = true; break; } Say(colour, L"picture thumbnails", p ? F(L"%d x %d, %.0f ms", p->w, p->h, ms) : L""); DetailAsync(w); Wait([] { return g_det; }); Say(g_det && !g_det->extra.empty(), L"picture size", g_det ? g_det->extra : L""); }

@@ -136,21 +136,49 @@ static void ChooseOtherFont() {
 // ---------- pages ----------
 static void Look(const wchar_t* title, const wstring& desc, DWORD& v, bool first = false) { Toggle(title, desc, v, first, ViewChanged); }
 static void Opt(const wchar_t* title, const wstring& desc, DWORD& v, bool first = false) { Toggle(title, desc, v, first, FilesChanged); }
-static const wchar_t* VERB = L"Software\\Classes\\Directory\\shell\\Shelf", *VERB2 = L"Software\\Classes\\Drive\\shell\\Shelf";
-static bool InExplorer() { wchar_t b[1100]; DWORD s = sizeof b; return !RegGetValueW(HKEY_CURRENT_USER, (wstring(VERB) + L"\\command").c_str(), nullptr, RRF_RT_REG_SZ, nullptr, b, &s); }
-static void SetInExplorer(bool on) {
-    wchar_t me[1024]; GetModuleFileNameW(nullptr, me, 1024); wstring cmd = L"\"" + wstring(me) + L"\" \"%1\"", label = L"Open in Shelf";
-    for (wstring k : {VERB, VERB2}) {
-        if (!on) { RegDeleteTreeW(HKEY_CURRENT_USER, k.c_str()); continue; }
-        RegSetKeyValueW(HKEY_CURRENT_USER, k.c_str(), nullptr, REG_SZ, label.c_str(), DWORD((label.size() + 1) * 2)); RegSetKeyValueW(HKEY_CURRENT_USER, k.c_str(), L"Icon", REG_SZ, me, DWORD((wcslen(me) + 1) * 2));
-        RegSetKeyValueW(HKEY_CURRENT_USER, (k + L"\\command").c_str(), nullptr, REG_SZ, cmd.c_str(), DWORD((cmd.size() + 1) * 2));
+// Windows' own list of what opens folders. Everything is under HKEY_CURRENT_USER, so it's per account and needs no administrator rights.
+static const wchar_t *FOLDERS[] = {L"\\Directory\\shell", L"\\Drive\\shell"}, *WINE = L"\\CLSID\\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}", *BEFORE = L"BeforeShelf";
+static bool ReadS(const wstring& k, const wchar_t* n, wstring& v) { wchar_t b[1100]; DWORD s = sizeof b; if (RegGetValueW(HKEY_CURRENT_USER, k.c_str(), n, RRF_RT_REG_SZ, nullptr, b, &s)) return false; v = b; return true; }
+static bool WriteS(const wstring& k, const wchar_t* n, const wstring& v) { return !RegSetKeyValueW(HKEY_CURRENT_USER, k.c_str(), n, REG_SZ, v.c_str(), DWORD((v.size() + 1) * 2)); }
+static wstring Me() { wchar_t me[1024]; GetModuleFileNameW(nullptr, me, 1024); return me; }
+// Puts our value in, and remembers what was there so it can be put back.
+static bool TakeOver(const wstring& k, const wstring& ours) { wstring old; if (ReadS(k, nullptr, old) && old != ours && !old.empty() && !ReadS(k, BEFORE, old)) { ReadS(k, nullptr, old); WriteS(k, BEFORE, old); } return WriteS(k, nullptr, ours); }
+static void GiveBack(const wstring& k) { wstring old; if (ReadS(k, BEFORE, old)) { WriteS(k, nullptr, old); RegDeleteKeyValueW(HKEY_CURRENT_USER, k.c_str(), BEFORE); } else RegDeleteKeyValueW(HKEY_CURRENT_USER, k.c_str(), nullptr); }
+bool InExplorer(const wstring& base) { wstring v; return ReadS(base + FOLDERS[0] + L"\\Shelf\\command", nullptr, v); }
+bool IsDefault(const wstring& base) { wstring v; return ReadS(base + FOLDERS[0], nullptr, v) && v == L"Shelf" && InExplorer(base); }
+void SetDefault(bool on, const wstring& base) {
+    wstring e = base + WINE + L"\\shell\\opennewwindow\\command", v;
+    if (on) {
+        SetInExplorer(true, base); for (auto f : FOLDERS) TakeOver(base + f, L"Shelf");
+        TakeOver(e, L"\"" + Me() + L"\""); if (!ReadS(e, L"DelegateExecute", v)) WriteS(e, L"DelegateExecute", L"");
+    } else {
+        for (auto f : FOLDERS) if (ReadS(base + f, nullptr, v) && v == L"Shelf") GiveBack(base + f);
+        if (ReadS(e, nullptr, v) && v.find(L"Shelf") != v.npos) {
+            GiveBack(e);
+            if (!ReadS(e, nullptr, v)) { RegDeleteTreeW(HKEY_CURRENT_USER, e.c_str()); for (auto k : {L"\\shell\\opennewwindow", L"\\shell", L""}) RegDeleteKeyW(HKEY_CURRENT_USER, (base + WINE + k).c_str()); }      // only removes empty ones
+        }
     }
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+}
+void SetInExplorer(bool on, const wstring& base) {
+    if (!on && IsDefault(base)) SetDefault(false, base);
+    for (auto f : FOLDERS) {
+        wstring k = base + f + L"\\Shelf"; if (!on) { RegDeleteTreeW(HKEY_CURRENT_USER, k.c_str()); continue; }
+        WriteS(k, nullptr, L"Open in Shelf"); WriteS(k, L"Icon", Me()); WriteS(k + L"\\command", nullptr, L"\"" + Me() + L"\" \"%1\"");
+    }
+}
+// If Shelf.exe was moved, folders would stop opening. Opening it once from its new place puts that right.
+void MendExplorer(const wstring& base) {
+    wstring v; if (!ReadS(base + FOLDERS[0] + L"\\Shelf\\command", nullptr, v) || v.size() < 3 || v[0] != L'"') return; auto q = v.find(L'"', 1); if (q == v.npos || Exists(v.substr(1, q - 1))) return;
+    if (IsDefault(base)) SetDefault(true, base); else SetInExplorer(true, base);
 }
 static void General() {
     Head(L"General");
     CardOf([] {
         Row(L"When Shelf opens", L"", [](float r, float cy) { return Seg(r, cy, {L"Home", L"My last tabs"}, P.start, L"start", [](int i) { P.start = i; SavePrefs(); Redraw(); }); }, true);
-        Row(L"Show Shelf in Windows Explorer's right-click menu", L"Adds \x201COpen in Shelf\x201D to folders and drives. Only for your Windows account, and turning it off removes it again.", [](float r, float cy) { static int on = -1; if (on < 0) on = InExplorer(); return Switch(r, cy, on, L"verb", [] { on = !on; SetInExplorer(on); Redraw(); }); });
+        static int menu, def; menu = InExplorer(); def = IsDefault();
+        Row(L"Open folders with Shelf", L"Folders, drives and Win+E open Shelf instead of Windows Explorer. Only for your Windows account. Turn it off before you delete Shelf.", [](float r, float cy) { return Switch(r, cy, def, L"default", [] { SetDefault(!IsDefault()); Toast(IsDefault() ? L"Folders now open in Shelf." : L"Folders open in Windows Explorer again."); Redraw(); }); });
+        Row(L"Show Shelf in Windows Explorer's right-click menu", L"Adds \x201COpen in Shelf\x201D to folders and drives. Turning it off removes it again.", [](float r, float cy) { return Switch(r, cy, menu, L"verb", [] { SetInExplorer(!InExplorer()); Redraw(); }); });
         Row(L"New tabs start at", L"", [](float r, float cy) { return Seg(r, cy, {L"Home", L"The same folder"}, P.newTab, L"newt", [](int i) { P.newTab = i; SavePrefs(); Redraw(); }); });
         Row(L"Open things with", L"One click selects and opens. Hold Ctrl or Shift to only select.", [](float r, float cy) { return Seg(r, cy, {L"Two clicks", L"One click"}, P.oneClick, L"onec", [](int i) { P.oneClick = i; SavePrefs(); Redraw(); }); });
         Toggle(L"Ask before moving things to the Recycle Bin", L"Deleting for good (Shift+Delete) always asks.", P.askDelete);

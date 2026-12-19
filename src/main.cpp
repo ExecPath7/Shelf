@@ -300,6 +300,7 @@ static void Undo() {
     else if (o.kind == Op::Delete) { int n = RestoreDeleted(o.src); Toast(n ? L"Brought back " + Count(n) + L" from the Recycle Bin." : L"It isn't in the Recycle Bin anymore.", !n); Load(C(), true); }
     else { Op r{Op::Delete}; for (auto& m : made) r.src.push_back(m.second); r.undo = true; RunOp(r); }
 }
+static void Explorer(const wstring& d) { ShellExecuteW(g_wnd, nullptr, L"explorer.exe", d.empty() ? L"shell:MyComputerFolder" : d.back() == L'\\' ? d.c_str() : (L"\"" + d + L"\"").c_str(), nullptr, SW_SHOWNORMAL); }
 static void Terminal(const wstring& d) { if ((INT_PTR)ShellExecuteW(g_wnd, nullptr, L"wt.exe", (L"-d \"" + d + (d.back() == L'\\' ? L"\\" : L"") + L"\"").c_str(), nullptr, SW_SHOWNORMAL) <= 32) ShellExecuteW(g_wnd, nullptr, L"powershell.exe", nullptr, d.c_str(), SW_SHOWNORMAL); }
 static bool Pinned(const wstring& p) { for (auto& x : g_pins) if (!lstrcmpiW(x.c_str(), p.c_str())) return true; return false; }
 static void SavePins() { P.pins.clear(); for (auto& x : g_pins) P.pins += x + L"|"; if (P.pins.empty()) P.pins = L"|"; SavePrefs(); }
@@ -313,7 +314,7 @@ static POINT Screen(D2D1_POINT_2F p) { POINT q{LONG(p.x * g_ui / 96), LONG(p.y *
 static Entry Colours(const wstring& p) { Entry e{L"", L"Color", L"", [] {}, false}; e.colour = [p](int c) { ColourFolder(p, c); }; auto i = g_colours.find(Low(p)); e.now = i == g_colours.end() ? -1 : (int)i->second; return e; }
 static void Zip() { auto p = Picked(); if (p.empty()) return; if (g_zipping) { Toast(L"One archive at a time, please. The last one is still being made."); return; } g_zipping = true; ZipAsync(p); Toast(L"Making a ZIP file\x2026"); }
 static void FolderMenu(const wstring& p, D2D1_POINT_2F at) {      // for the sidebar and Home
-    std::vector<Entry> m{{L"\xE8E5", L"Open", L"", [p] { Navigate(p); }}, {L"\xE8A7", L"Open in new tab", L"", [p] { NewTab(p); }}, {L"", L"", L"", {}}, {L"\xE8C8", L"Copy path", L"", [p] { CopyText(p); Toast(L"Path copied."); }}, {L"\xE756", L"Open terminal here", L"", [p] { Terminal(p); }}};
+    std::vector<Entry> m{{L"\xE8E5", L"Open", L"", [p] { Navigate(p); }}, {L"\xE8A7", L"Open in new tab", L"", [p] { NewTab(p); }}, {L"", L"", L"", {}}, {L"\xE8C8", L"Copy path", L"", [p] { CopyText(p); Toast(L"Path copied."); }}, {L"\xE756", L"Open terminal here", L"", [p] { Terminal(p); }}, {L"\xE8DA", L"Open in Windows Explorer", L"", [p] { Explorer(p); }}};
     if (p.size() > 3) m.push_back({Pinned(p) ? L"\xE77A" : L"\xE718", Pinned(p) ? L"Unpin from sidebar" : L"Pin to sidebar", L"", [p] { Pin(p); }}), m.push_back(Colours(p));
     m.push_back({L"", L"", L"", {}}); m.push_back({L"\xE946", L"Properties", L"", [p] { Later([p] { Properties({p}); }); }}); m.push_back({L"\xE712", L"More from Windows\x2026", L"", [p, at] { Later([p, at] { NativeMenu({p}, Parent(p), Screen(at), false); }); }});
     ShowMenu(m, at);
@@ -338,7 +339,7 @@ static void ItemMenu(D2D1_POINT_2F at) {
         wstring d = t.path;
         m = {{L"\xE8F4", L"New folder", L"Ctrl+Shift+N", [] { NewItem(true); }}, {L"\xE8A5", L"New text file", L"", [] { NewItem(false); }}, {L"", L"", L"", {}}, {L"\xE77F", L"Paste", L"Ctrl+V", Paste, ClipboardHasFiles() || IsClipboardFormatAvailable(CF_BITMAP) || IsClipboardFormatAvailable(CF_UNICODETEXT)}, {L"\xE7A7", L"Undo", L"Ctrl+Z", Undo, !g_undo.empty()}, {L"", L"", L"", {}},
              {L"\xF168", P.group ? L"Stop grouping" : L"Show in groups", L"Ctrl+G", [] { P.group = !P.group; SavePrefs(); C().stamp++; Redraw(); }}, {L"\xE890", P.hidden ? L"Hide hidden files" : L"Show hidden files", L"Ctrl+H", [] { P.hidden = !P.hidden; SavePrefs(); FilesChanged(); }}, {L"\xE72C", L"Reload", L"F5", [] { Load(C(), true); }}, {L"\xE8C8", L"Find duplicates in here", L"", [d] { FindDups(d); }}, {L"", L"", L"", {}},
-             {L"\xE756", L"Open terminal here", L"", [d] { Terminal(d); }}, {L"\xE8C8", L"Copy path", L"", [d] { CopyText(d); Toast(L"Path copied."); }}, {L"\xE946", L"Properties", L"", [d] { Later([d] { Properties({d}); }); }}, {L"\xE712", L"More from Windows\x2026", L"", [d, at] { Later([d, at] { NativeMenu({}, d, Screen(at), true); }); }}};
+             {L"\xE756", L"Open terminal here", L"", [d] { Terminal(d); }}, {L"\xE8DA", L"Open in Windows Explorer", L"", [d] { Explorer(d); }}, {L"\xE8C8", L"Copy path", L"", [d] { CopyText(d); Toast(L"Path copied."); }}, {L"\xE946", L"Properties", L"", [d] { Later([d] { Properties({d}); }); }}, {L"\xE712", L"More from Windows\x2026", L"", [d, at] { Later([d, at] { NativeMenu({}, d, Screen(at), true); }); }}};
         ShowMenu(m, at); return;
     }
     bool dir = one >= 0 && t.items[one].folder(); wstring first = p[0], here = t.searching() || t.path.empty() ? L"" : t.path;
@@ -352,7 +353,7 @@ static void ItemMenu(D2D1_POINT_2F at) {
     m.push_back({L"", L"", L"", {}}); m.push_back({L"\xE8AC", L"Rename", L"F2", [one] { if (one >= 0) StartRename(one); else StartBatch(); }}); m.push_back({L"\xE74D", L"Delete", L"Del", [] { DeletePicked(false); }});
     if (one >= 0 && !dir && Archive(first)) m.push_back({L"\xE7B8", L"Unpack here", L"", [first] { UnzipAsync(first); Toast(L"Unpacking\x2026"); }}); else m.push_back({L"\xE7B8", L"Make a ZIP file", L"", Zip});
     if (one >= 0 && !dir) m.push_back({L"\xE8D7", L"Copy SHA-256 checksum", L"", [first] { HashAsync(first); Toast(L"Reading the file\x2026"); }}); if (dir) m.push_back({L"\xE8C8", L"Find duplicates in here", L"", [first] { FindDups(first); }});
-    m.push_back({L"", L"", L"", {}}); if (dir) { m.push_back(Colours(first)); m.push_back({L"\xE718", Pinned(first) ? L"Unpin from sidebar" : L"Pin to sidebar", L"", [first] { Pin(first); }}); m.push_back({L"\xE756", L"Open terminal here", L"", [first] { Terminal(first); }}); }
+    m.push_back({L"", L"", L"", {}}); if (dir) { m.push_back(Colours(first)); m.push_back({L"\xE718", Pinned(first) ? L"Unpin from sidebar" : L"Pin to sidebar", L"", [first] { Pin(first); }}); m.push_back({L"\xE756", L"Open terminal here", L"", [first] { Terminal(first); }}); m.push_back({L"\xE8DA", L"Open in Windows Explorer", L"", [first] { Explorer(first); }}); }
     m.push_back({L"\xE946", L"Properties", L"Alt+Enter", [p] { Later([p] { Properties(p); }); }}); m.push_back({L"\xE712", L"More from Windows\x2026", L"", [p, here, at] { Later([p, here, at] { NativeMenu(p, here, Screen(at), false); }); }});
     ShowMenu(m, at);
 }
@@ -409,7 +410,7 @@ static void OpenJump() {
     auto cmd = [&](const wchar_t* g, const wchar_t* n, const wchar_t* k, std::function<void()> f) { v.push_back({g, T.acc, n, k, std::move(f), L"", 10}); }; wstring here = C().path;
     cmd(L"\xE80F", L"Home", L"", [] { Navigate(L""); }); cmd(L"\xE89F", g_other ? L"Close split view" : L"Split view", L"Ctrl+\\", Split); cmd(L"\xE8C8", L"Find duplicates in this folder", L"", [here] { FindDups(here); }); cmd(L"\xE710", L"New tab", L"Ctrl+T", [] { NewTab(L""); }); cmd(L"\xE8F4", L"New folder", L"Ctrl+Shift+N", [] { NewItem(true); }); cmd(L"\xE8A5", L"New text file", L"", [] { NewItem(false); });
     cmd(L"\xE8FD", L"View as a list", L"Ctrl+1", [] { SetView(0); }); cmd(L"\xECA5", L"View as tiles", L"Ctrl+2", [] { SetView(1); }); cmd(L"\xF158", L"View as a size map", L"Ctrl+3", [] { SetView(2); }); cmd(L"\xF168", P.group ? L"Stop grouping" : L"Show in groups", L"Ctrl+G", [] { P.group = !P.group; SavePrefs(); ViewChanged(); }); cmd(L"\xE890", P.hidden ? L"Hide hidden files" : L"Show hidden files", L"Ctrl+H", [] { P.hidden = !P.hidden; SavePrefs(); FilesChanged(); });
-    cmd(L"\xE90D", P.preview ? L"Hide the preview" : L"Show the preview", L"Ctrl+P", [] { P.preview = !P.preview; SavePrefs(); Redraw(); }); cmd(L"\xE756", L"Open terminal here", L"", [here] { if (!here.empty()) Terminal(here); }); cmd(L"\xE7A7", L"Undo", L"Ctrl+Z", Undo); cmd(L"\xE74D", L"Empty the Recycle Bin", L"", EmptyBin); cmd(L"\xE713", L"Settings", L"", [] { g_settings = true; Restart(L"page", 0); Redraw(); });
+    cmd(L"\xE90D", P.preview ? L"Hide the preview" : L"Show the preview", L"Ctrl+P", [] { P.preview = !P.preview; SavePrefs(); Redraw(); }); cmd(L"\xE756", L"Open terminal here", L"", [here] { if (!here.empty()) Terminal(here); }); cmd(L"\xE8DA", L"Open in Windows Explorer", L"", [here] { Explorer(here); }); cmd(L"\xE7A7", L"Undo", L"Ctrl+Z", Undo); cmd(L"\xE74D", L"Empty the Recycle Bin", L"", EmptyBin); cmd(L"\xE713", L"Settings", L"", [] { g_settings = true; Restart(L"page", 0); Redraw(); });
     for (auto& t : Themes()) v.push_back({L"\xE790", t.accent, wstring(L"Theme: ") + t.name, L"", [&t] { UseTheme(t); }, L"", 0});
     g_jump = std::move(j); Restart(L"ask", 0); JumpFilter(); OpenField(F_JUMP, L"", 0, 0);
 }
@@ -1080,7 +1081,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR args, int show) {
         if (!given.empty()) OpenGiven(given); else if (P.start == 1 && !P.tabs.empty() && !others) { auto v = split(P.tabs); for (size_t i = 1; i < v.size() && i < 40; i++) { auto t = std::make_unique<Tab>(); t->path = v[i].empty() || v[i].starts_with(L"\\\\") || IsDir(v[i]) ? v[i] : L""; g_tabs.push_back(std::move(t)); } g_at = std::clamp(_wtoi(v[0].c_str()), 0, std::max(0, (int)g_tabs.size() - 1)); }
     if (g_tabs.empty()) g_tabs.push_back(std::make_unique<Tab>());
     ApplyTheme(); MARGINS mg{0, 0, 1, 0}; DwmExtendFrameIntoClientArea(g_wnd, &mg); SetWindowPos(g_wnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
-    InitDrop(); DrivesAsync(); PollEv(); if (g_ev == EV_STOPPED && P.startEv && EvStart()) g_ev = EV_LOADING; if (g_ev == EV_LOADING) SetTimer(g_wnd, 6, 700, nullptr);
+    MendExplorer(); InitDrop(); DrivesAsync(); PollEv(); if (g_ev == EV_STOPPED && P.startEv && EvStart()) g_ev = EV_LOADING; if (g_ev == EV_LOADING) SetTimer(g_wnd, 6, 700, nullptr);
     if (given.empty() && P.split && !others) { size_t i = P.split % 1000 - 1; if (i < g_tabs.size() && (int)i != g_at) { g_other = g_tabs[i].get(); g_otherRight = P.split < 1000; Load(*g_other); } }
     Load(C()); ShowWindow(g_wnd, P.maxed && show != SW_SHOWMINNOACTIVE ? SW_SHOWMAXIMIZED : show); SetFocus(g_wnd);
     MSG msg; while (GetMessageW(&msg, nullptr, 0, 0)) { TranslateMessage(&msg); DispatchMessageW(&msg); }

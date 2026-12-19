@@ -101,7 +101,8 @@ The full list is in Settings > Shortcuts.
 
 ## Good to know
 
-- Shelf doesn't replace Windows Explorer. You can add "Open in Shelf" to its right-click menu in Settings.
+- Want Shelf to open your folders instead of Windows Explorer? Turn on <b>Settings > General > Open folders with Shelf</b>. It covers folders, drives and <kbd>Win</kbd>+<kbd>E</kbd>, and turning it off puts everything back. Turn it off before you delete Shelf.
+- Windows Explorer stays on your PC. Some programs open it directly, and you can always get to it with <b>Open in Windows Explorer</b> in Shelf's right-click menu.
 - Phones connected by USB and ZIP files with a password aren't supported yet.
 - Shelf never connects to the internet and collects nothing. Settings are stored in `HKEY_CURRENT_USER\Software\Shelf`.
 - `Test Shelf.cmd` checks the parts that touch your files, inside its own temporary folder.
