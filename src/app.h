@@ -82,7 +82,7 @@ void MediaPlay(const wstring& path); void MediaStop(); void MediaToggle(); void 
 
 // ---------- changing files ----------
 struct Op { enum Kind { Copy, Move, Delete, Rename, NewFolder, NewFile } kind; std::vector<wstring> src; wstring to, name; std::vector<wstring> names; bool forever = false, undo = false, redo = false; };
-struct OpDone { Op op; bool ok, cancelled; std::vector<std::pair<wstring, wstring>> made; };     // from, to
+struct OpDone { Op op; bool ok, cancelled; std::vector<std::pair<wstring, wstring>> made; int count = 0; std::vector<wstring> shown; };     // made: from, to, only what Undo may take back; count: how many of the asked things went through; shown: what to select
 void RunOp(Op op);
 bool RunOpNow(Op& op, OpDone& r);       // the same, on this thread
 int SelfTest(const wstring& report);

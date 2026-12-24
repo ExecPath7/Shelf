@@ -304,8 +304,17 @@ void DetailAsync(const Ent& e) {
 }
 
 // ---------- changing files: Windows does the work, so you get its progress window, conflict questions and Recycle Bin ----------
+static wstring Low(wstring s) { if (!s.empty()) CharLowerBuffW(s.data(), (DWORD)s.size()); return s; }
 struct Sink : IFileOperationProgressSink {
-    ULONGLONG told = 0; int kind = 0; LONG refs = 1; std::vector<std::pair<wstring, wstring>> made;
+    ULONGLONG told = 0; int kind = 0, count = 0; LONG refs = 1; std::vector<std::pair<wstring, wstring>> made; std::vector<wstring> shown; std::set<wstring> asked, there, dests;
+    static bool Went(HRESULT h) { DWORD c = (DWORD)h; return SUCCEEDED(h) && c != 0x00270004 && c != 0x00270005 && c != 0x0027000B && c != 0x0027000D; }      // Try Again, Skip, not yet, close the program first: Windows calls those a success too
+    static bool Under(const std::set<wstring>& s, const wstring& p) { if (s.empty()) return false; for (wstring d = Low(p);;) { wstring u = Parent(d); if (u.empty() || u.size() >= d.size()) return false; if (s.count(u)) return true; d = u; } }
+    void Before(IShellItem* i, IShellItem* to, LPCWSTR n) { wstring d = Path(to); if (d.empty()) return; wstring p = Join(d, n && *n ? wstring(n) : Leaf(Path(i))); if (Exists(p)) there.insert(Low(p)); }
+    // Undo must never touch what was in the place already: a folder that was joined with another, or a file that was replaced
+    void After(IShellItem* i, IShellItem* m) {
+        wstring a = Path(i), b = Path(m); bool inner = a.empty() ? Under(dests, b) : !asked.count(Low(a)) && Under(asked, a), joined = there.count(Low(b)) != 0; if (!inner) { count++; shown.push_back(b); }
+        if (b.empty() || Under(dests, b) || (joined && (kind == Op::Copy || IsDir(b))) || !dests.insert(Low(b)).second) return; made.push_back({a, b});
+    }
     static wstring Path(IShellItem* i) { PWSTR s = nullptr; wstring r; if (i && SUCCEEDED(i->GetDisplayName(SIGDN_FILESYSPATH, &s)) && s) r = s; CoTaskMemFree(s); return r; }
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID r, void** o) override { if (r == IID_IUnknown || r == IID_IFileOperationProgressSink) { *o = this; AddRef(); return S_OK; } *o = nullptr; return E_NOINTERFACE; }
     ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&refs); }
@@ -313,15 +322,15 @@ struct Sink : IFileOperationProgressSink {
     HRESULT STDMETHODCALLTYPE StartOperations() override { return S_OK; }
     HRESULT STDMETHODCALLTYPE FinishOperations(HRESULT) override { return S_OK; }
     HRESULT STDMETHODCALLTYPE PreRenameItem(DWORD, IShellItem*, LPCWSTR) override { return S_OK; }
-    HRESULT STDMETHODCALLTYPE PostRenameItem(DWORD, IShellItem* i, LPCWSTR n, HRESULT h, IShellItem* m) override { if (SUCCEEDED(h)) { wstring a = Path(i), b = Path(m); if (b.empty() && n) b = Join(Parent(a), n); made.push_back({a, b}); } return S_OK; }
-    HRESULT STDMETHODCALLTYPE PreMoveItem(DWORD, IShellItem*, IShellItem*, LPCWSTR) override { return S_OK; }
-    HRESULT STDMETHODCALLTYPE PostMoveItem(DWORD, IShellItem* i, IShellItem*, LPCWSTR, HRESULT h, IShellItem* m) override { if (SUCCEEDED(h) && m) made.push_back({Path(i), Path(m)}); return S_OK; }
-    HRESULT STDMETHODCALLTYPE PreCopyItem(DWORD, IShellItem*, IShellItem*, LPCWSTR) override { return S_OK; }
-    HRESULT STDMETHODCALLTYPE PostCopyItem(DWORD, IShellItem* i, IShellItem*, LPCWSTR, HRESULT h, IShellItem* m) override { if (SUCCEEDED(h) && m) made.push_back({Path(i), Path(m)}); return S_OK; }
+    HRESULT STDMETHODCALLTYPE PostRenameItem(DWORD, IShellItem* i, LPCWSTR n, HRESULT h, IShellItem* m) override { if (Went(h)) { count++; wstring a = Path(i), b = Path(m); if (b.empty() && n) b = Join(Parent(a), n); made.push_back({a, b}); } return S_OK; }
+    HRESULT STDMETHODCALLTYPE PreMoveItem(DWORD, IShellItem* i, IShellItem* d, LPCWSTR n) override { Before(i, d, n); return S_OK; }
+    HRESULT STDMETHODCALLTYPE PostMoveItem(DWORD, IShellItem* i, IShellItem*, LPCWSTR, HRESULT h, IShellItem* m) override { if (Went(h) && m) After(i, m); return S_OK; }
+    HRESULT STDMETHODCALLTYPE PreCopyItem(DWORD, IShellItem* i, IShellItem* d, LPCWSTR n) override { Before(i, d, n); return S_OK; }
+    HRESULT STDMETHODCALLTYPE PostCopyItem(DWORD, IShellItem* i, IShellItem*, LPCWSTR, HRESULT h, IShellItem* m) override { if (Went(h) && m) After(i, m); return S_OK; }
     HRESULT STDMETHODCALLTYPE PreDeleteItem(DWORD, IShellItem*) override { return S_OK; }
-    HRESULT STDMETHODCALLTYPE PostDeleteItem(DWORD, IShellItem* i, HRESULT h, IShellItem*) override { if (SUCCEEDED(h)) made.push_back({Path(i), L""}); return S_OK; }
+    HRESULT STDMETHODCALLTYPE PostDeleteItem(DWORD, IShellItem* i, HRESULT h, IShellItem*) override { wstring p = Path(i); if (Went(h) && (p.empty() || ((asked.count(Low(p)) || !Under(asked, p)) && dests.insert(Low(p)).second))) { count++; made.push_back({p, L""}); } return S_OK; }
     HRESULT STDMETHODCALLTYPE PreNewItem(DWORD, IShellItem*, LPCWSTR) override { return S_OK; }
-    HRESULT STDMETHODCALLTYPE PostNewItem(DWORD, IShellItem*, LPCWSTR, LPCWSTR, DWORD, HRESULT h, IShellItem* m) override { if (SUCCEEDED(h) && m) made.push_back({L"", Path(m)}); return S_OK; }
+    HRESULT STDMETHODCALLTYPE PostNewItem(DWORD, IShellItem*, LPCWSTR, LPCWSTR, DWORD, HRESULT h, IShellItem* m) override { if (Went(h) && m) { count++; made.push_back({L"", Path(m)}); shown.push_back(Path(m)); } return S_OK; }
     HRESULT STDMETHODCALLTYPE UpdateProgress(UINT all, UINT done) override { if (GetTickCount64() - told > 60) { told = GetTickCount64(); PostMessageW(g_wnd, M_PROGRESS, all ? WPARAM(done * 1000.0 / all) : 0, kind); } return S_OK; }
     HRESULT STDMETHODCALLTYPE ResetTimer() override { return S_OK; }
     HRESULT STDMETHODCALLTYPE PauseTimer() override { return S_OK; }
@@ -334,17 +343,17 @@ static bool Perform(Op& op, OpDone& r) {
     DWORD fl = FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR;
     if (op.kind == Op::Delete) fl = op.forever ? FOF_NOCONFIRMATION : FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING;      // still warns when something is too big for the Recycle Bin
     if (op.kind == Op::NewFolder || op.kind == Op::NewFile || (op.kind == Op::Copy && !op.src.empty() && !lstrcmpiW(Parent(op.src[0]).c_str(), op.to.c_str()))) fl |= FOF_RENAMEONCOLLISION;
-    sink.kind = op.kind; f->SetOperationFlags(fl); f->SetOwnerWindow(g_wnd); f->Advise(&sink, &cookie);
+    sink.kind = op.kind; for (auto& s : op.src) sink.asked.insert(Low(s)); f->SetOperationFlags(fl); f->SetOwnerWindow(g_wnd); f->Advise(&sink, &cookie);
     if (op.kind == Op::Copy || op.kind == Op::Move || op.kind == Op::NewFolder || op.kind == Op::NewFile) { to = item(op.to); if (!to) return false; }
     int n = 0;
     if (op.kind == Op::NewFolder) n += SUCCEEDED(f->NewItem(to.Get(), FILE_ATTRIBUTE_DIRECTORY, op.name.c_str(), nullptr, nullptr));
     else if (op.kind == Op::NewFile) n += SUCCEEDED(f->NewItem(to.Get(), FILE_ATTRIBUTE_NORMAL, op.name.c_str(), nullptr, nullptr));
     else for (size_t k = 0; k < op.src.size(); k++) if (auto i = item(op.src[k])) {
-        HRESULT h = op.kind == Op::Copy ? f->CopyItem(i.Get(), to.Get(), nullptr, nullptr) : op.kind == Op::Move ? f->MoveItem(i.Get(), to.Get(), nullptr, nullptr) : op.kind == Op::Delete ? f->DeleteItem(i.Get(), nullptr) : f->RenameItem(i.Get(), (op.names.empty() ? op.name : op.names[k]).c_str(), nullptr);
+        HRESULT h = op.kind == Op::Copy ? f->CopyItem(i.Get(), to.Get(), nullptr, nullptr) : op.kind == Op::Move ? f->MoveItem(i.Get(), to.Get(), op.names.empty() ? nullptr : op.names[k].c_str(), nullptr) : op.kind == Op::Delete ? f->DeleteItem(i.Get(), nullptr) : f->RenameItem(i.Get(), (op.names.empty() ? op.name : op.names[k]).c_str(), nullptr);
         n += SUCCEEDED(h);
     }
     HRESULT h = n ? f->PerformOperations() : E_FAIL; BOOL ab = FALSE; f->GetAnyOperationsAborted(&ab); f->Unadvise(cookie);
-    r.made = std::move(sink.made); r.cancelled = ab; return SUCCEEDED(h) && !ab;
+    r.made = std::move(sink.made); r.shown = std::move(sink.shown); r.count = sink.count; r.cancelled = ab; return SUCCEEDED(h) && !ab;
 }
 bool RunOpNow(Op& op, OpDone& r) { return Perform(op, r); }
 void RunOp(Op op) {

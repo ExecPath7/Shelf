@@ -323,7 +323,7 @@ static void Undo() {
     if (g_undo.empty()) { Toast(L"Nothing to undo."); return; }
     Op o = g_undo.back(); auto made = g_undoMade.back(); g_undo.pop_back(); g_undoMade.pop_back(); if (!o.src.empty() || o.kind == Op::NewFolder || o.kind == Op::NewFile) { g_redo.push_back(o); if (g_redo.size() > 50) g_redo.erase(g_redo.begin()); }
     if (o.kind == Op::Rename) { Op r{Op::Rename}; for (auto& [a, b] : made) { r.src.push_back(b); r.names.push_back(Leaf(a)); } r.undo = true; RunOp(r); }
-    else if (o.kind == Op::Move) { std::map<wstring, std::vector<wstring>> by; for (auto& [a, b] : made) by[Parent(a)].push_back(b); for (auto& [d, l] : by) { Op r{Op::Move, l, d}; r.undo = true; RunOp(r); } }
+    else if (o.kind == Op::Move) { std::map<wstring, Op> by; for (auto& [a, b] : made) { Op& r = by.try_emplace(Parent(a), Op{Op::Move, {}, Parent(a)}).first->second; r.src.push_back(b); r.names.push_back(Leaf(a)); } for (auto& [d, r] : by) { SHCreateDirectoryExW(nullptr, d.c_str(), nullptr); r.undo = true; RunOp(r); } }
     else if (o.kind == Op::Delete) { int n = RestoreDeleted(o.src); Toast(n ? L"Brought back " + Count(n) + L" from the Recycle Bin." : L"It isn't in the Recycle Bin anymore.", !n); Load(C(), true); }
     else { Op r{Op::Delete}; for (auto& m : made) r.src.push_back(m.second); r.undo = true; RunOp(r); }
 }
@@ -440,7 +440,7 @@ static void CloseField(bool commit) {
         wstring p = g_renamePath; g_renaming = -1; while (!s.empty() && (s.back() == L' ' || s.back() == L'.')) s.pop_back(); while (!s.empty() && s[0] == L' ') s.erase(0, 1);
         if (commit && !s.empty() && s != Leaf(p)) { if (s.find_first_of(L"\\/:*?\"<>|") != wstring::npos) Toast(L"A name can't contain  \\ / : * ? \" < > |", true); else { RunOp({Op::Rename, {p}, L"", s}); } }
     } else if (f == F_PATH && commit) {
-        s.erase(std::remove(s.begin(), s.end(), L'"'), s.end()); wchar_t b[4096]; if (DWORD n = ExpandEnvironmentStringsW(s.c_str(), b, 4096); n && n <= 4096) s = b;
+        std::erase_if(s, [](wchar_t c) { return c == L'"' || c < 32 || (c >= 0x200E && c <= 0x200F) || (c >= 0x202A && c <= 0x202E) || c == 0xFEFF; }); wchar_t b[4096]; if (DWORD n = ExpandEnvironmentStringsW(s.c_str(), b, 4096); n && n <= 4096) s = b;
         while (!s.empty() && s[0] == L' ') s.erase(0, 1);
         while (!s.empty() && s.back() == L' ') s.pop_back();
         if (!s.empty() && s[0] == L'~') s = Known(FOLDERID_Profile) + s.substr(1); for (size_t i; s.size() > 2 && (i = s.find(L"\\\\", 2)) != wstring::npos;) s.erase(i, 1);      // paths copied out of code have doubled backslashes
@@ -1144,11 +1144,11 @@ static void Answer(EvReply& r) {
     Redraw();
 }
 static void Finished(OpDone* p) {
-    std::unique_ptr<OpDone> r(p); Op& o = r->op; size_t n = r->made.size(); g_opPart = -1; if (!o.undo && !o.redo && n) g_redo.clear(); if (!r->ok && !r->cancelled && !n) Toast(o.kind == Op::Rename ? L"Windows couldn't rename it. It may be open in a program." : L"That didn't work.", true);
-    if (n && !o.undo && !o.forever) { g_undo.push_back(o); if (o.kind == Op::Delete) { g_undo.back().src.clear(); for (auto& m : r->made) g_undo.back().src.push_back(m.first); } g_undoMade.push_back(r->made); if (g_undo.size() > 50) { g_undo.erase(g_undo.begin()); g_undoMade.erase(g_undoMade.begin()); } }
-    Tab& t = C(); for (auto& m : r->made) if (!m.second.empty() && !lstrcmpiW(Parent(m.second).c_str(), t.path.c_str())) t.wantMany.insert(m.second); t.renameWanted = (o.kind == Op::NewFolder || o.kind == Op::NewFile) && n;
-    if (n) { if (o.undo) Toast(L"Undone."); else if (o.kind == Op::Delete) Toast(Count(n) + (o.forever ? L" deleted." : L" moved to the Recycle Bin."), false, o.forever ? nullptr : L"Undo", Undo); else if (o.kind == Op::Move || o.kind == Op::Copy) Toast(Count(n) + (o.kind == Op::Move ? L" moved." : L" copied."), false, L"Undo", Undo); }
-    if (g_other) for (auto& m : r->made) if (!m.second.empty() && Same(Parent(m.second), g_other->path)) g_other->wantMany.insert(m.second);
+    std::unique_ptr<OpDone> r(p); Op& o = r->op; size_t n = r->count; bool back = !r->made.empty(); g_opPart = -1; if (!o.undo && !o.redo && n) g_redo.clear(); if (!r->ok && !r->cancelled && !n) Toast(o.kind == Op::Rename ? L"Windows couldn't rename it. It may be open in a program." : L"That didn't work.", true);
+    if (back && !o.undo && !o.forever) { g_undo.push_back(o); if (o.kind == Op::Delete) { g_undo.back().src.clear(); for (auto& m : r->made) g_undo.back().src.push_back(m.first); } g_undoMade.push_back(r->made); if (g_undo.size() > 50) { g_undo.erase(g_undo.begin()); g_undoMade.erase(g_undoMade.begin()); } }
+    Tab& t = C(); for (auto& m : r->shown) if (!m.empty() && !lstrcmpiW(Parent(m).c_str(), t.path.c_str())) t.wantMany.insert(m); t.renameWanted = (o.kind == Op::NewFolder || o.kind == Op::NewFile) && n;
+    if (n) { if (o.undo) Toast(L"Undone."); else if (o.kind == Op::Delete) Toast(Count(n) + (o.forever ? L" deleted." : L" moved to the Recycle Bin."), false, o.forever || !back ? nullptr : L"Undo", Undo); else if (o.kind == Op::Move || o.kind == Op::Copy) Toast(Count(n) + (o.kind == Op::Move ? L" moved." : L" copied."), false, back ? L"Undo" : nullptr, Undo); }
+    if (g_other) for (auto& m : r->shown) if (!m.empty() && Same(Parent(m), g_other->path)) g_other->wantMany.insert(m);
     for (auto& x : g_tabs) if (x.get() != &t && x.get() != g_other) x->loaded = x->searching() ? x->loaded : false; Load(t, true); if (g_other) Load(*g_other, true); DrivesAsync(); TreeStale();
 }
 void DropMade(const std::vector<wstring>& v) { if (v.empty()) return; g_undo.push_back({Op::Copy}); g_undoMade.push_back({}); for (auto& m : v) { g_undoMade.back().push_back({L"", m}); if (Same(Parent(m), C().path)) C().wantMany.insert(m); } Load(C(), true); if (g_other) Load(*g_other, true); Toast(v.size() == 1 ? L"Shortcut made." : F(L"%d shortcuts made.", (int)v.size()), false, L"Undo", Undo); }
