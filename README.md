@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="Windows 10 | 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0A84FF">
-  <img alt="version 0.5" src="https://img.shields.io/badge/version-0.5-30D158">
+  <img alt="version 0.6" src="https://img.shields.io/badge/version-0.6-30D158">
   <img alt="license GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-8E8E93">
   <img alt="free no ads, no tracking" src="https://img.shields.io/badge/free-no%20ads,%20no%20tracking-FF9F0A">
 </p>
@@ -78,10 +78,24 @@
       <b>20 themes</b><br>
       Light and dark, or pick your own colors, font, background picture and corner style.
     </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/columns.png" alt="Folders in columns with a code preview"><br>
+      <b>Columns</b><br>
+      Every step of the way next to each other (<kbd>Ctrl</kbd>+<kbd>4</kbd>). There's also a list, tiles, a size map and a folder tree in the sidebar.
+    </td>
   </tr>
 </table>
 
-**Also in there:** size map of what takes up space · groups by date, type or size · colors for single folders · rename many files at once · makes and opens ZIP files · undo for delete, move, copy and rename · pastes a copied picture or text as a file · SHA-256 checksums · Hebrew and other right-to-left file names.
+**Also in there:** a gallery of all your photos and videos by month · phones and cameras · Recycle Bin with restore · network drives · looks inside ZIP files · share, rotate, set as background · groups by date, type or size · tags and folder colors · rename many files at once · undo and redo · folders that open while you drag over them · pastes a copied picture or text as a file · SHA-256 checksums · Hebrew and other right-to-left file names.
+
+## Use it instead of File Explorer
+
+In **Settings > General**:
+
+- **Open folders with Shelf** covers folders, drives and <kbd>Win</kbd>+<kbd>E</kbd>. "Show in folder" in browsers and other programs opens Shelf too, with the file selected.
+- **Catch File Explorer windows too** is for programs that start File Explorer themselves. A small helper opens the folder in Shelf instead.
+
+Both only change your own Windows account, and turning them off puts everything back. Turn them off before you delete, move or update Shelf. The taskbar, the desktop and the Open and Save windows still belong to Windows, and the real File Explorer is always one click away with **Open in Windows Explorer**.
 
 ## Keyboard shortcuts
 
@@ -93,17 +107,16 @@
 | <kbd>F7</kbd> / <kbd>F8</kbd> | Copy / move to the other side |
 | <kbd>Space</kbd> | Quick look |
 | <kbd>Ctrl</kbd>+<kbd>T</kbd> / <kbd>W</kbd> / <kbd>Shift</kbd>+<kbd>T</kbd> | New tab / close it / bring it back |
-| <kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> | List / tiles / size map |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd> | List / tiles / size map / columns |
 | <kbd>F2</kbd> | Rename, one or many |
-| <kbd>Ctrl</kbd>+<kbd>Z</kbd> | Undo |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd> | Undo / redo |
 
 The full list is in Settings > Shortcuts.
 
 ## Good to know
 
-- Want Shelf to open your folders instead of Windows Explorer? Turn on <b>Settings > General > Open folders with Shelf</b>. It covers folders, drives and <kbd>Win</kbd>+<kbd>E</kbd>, and turning it off puts everything back. Turn it off before you delete Shelf.
-- Windows Explorer stays on your PC. Some programs open it directly, and you can always get to it with <b>Open in Windows Explorer</b> in Shelf's right-click menu.
-- Phones connected by USB and ZIP files with a password aren't supported yet.
+- Phones and cameras are new and not well tested yet. The phone has to be unlocked and set to share files.
+- ZIP files with a password aren't supported.
 - Shelf never connects to the internet and collects nothing. Settings are stored in `HKEY_CURRENT_USER\Software\Shelf`.
 - `Test Shelf.cmd` checks the parts that touch your files, inside its own temporary folder.
 

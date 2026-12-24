@@ -186,8 +186,11 @@ static void General() {
         static int menu, def; menu = InExplorer(); def = IsDefault();
         Row(L"Open folders with Shelf", L"Folders, drives and Win+E open Shelf instead of Windows Explorer. Only for your Windows account. Turn it off before you delete Shelf.", [](float r, float cy) { return Switch(r, cy, def, L"default", [] { SetDefault(!IsDefault()); Toast(IsDefault() ? L"Folders now open in Shelf." : L"Folders open in Windows Explorer again."); Redraw(); }); });
         Row(L"Show Shelf in Windows Explorer's right-click menu", L"Adds \x201COpen in Shelf\x201D to folders and drives. Turning it off removes it again.", [](float r, float cy) { return Switch(r, cy, menu, L"verb", [] { SetInExplorer(!InExplorer()); Redraw(); }); });
+        Row(L"Catch File Explorer windows too", L"Some programs start File Explorer themselves. Shelf then opens the folder instead. It starts with Windows, waits quietly and uses about 3 MB.", [](float r, float cy) { static int on = -1; static ULONGLONG at; if (GetTickCount64() - at > 1500) on = Catching(), at = GetTickCount64(); return Switch(r, cy, on, L"catch", [] { SetCatching(!Catching()); at = 0; Toast(Catching() ? L"File Explorer windows now open in Shelf." : L"File Explorer windows stay as they are."); Redraw(); }); });
+        Row(L"Folders opened by other programs", L"", [](float r, float cy) { return Seg(r, cy, {L"New window", L"New tab"}, P.reuse, L"reuse", [](int i) { P.reuse = i; SavePrefs(); Redraw(); }); });
         Row(L"New tabs start at", L"", [](float r, float cy) { return Seg(r, cy, {L"Home", L"The same folder"}, P.newTab, L"newt", [](int i) { P.newTab = i; SavePrefs(); Redraw(); }); });
         Row(L"Open things with", L"One click selects and opens. Hold Ctrl or Shift to only select.", [](float r, float cy) { return Seg(r, cy, {L"Two clicks", L"One click"}, P.oneClick, L"onec", [](int i) { P.oneClick = i; SavePrefs(); Redraw(); }); });
+        Toggle(L"Double-click an empty spot to go up", L"", P.blankUp); Toggle(L"Suggest folders in the path bar", L"", P.sugg);
         Toggle(L"Ask before moving things to the Recycle Bin", L"Deleting for good (Shift+Delete) always asks.", P.askDelete);
     });
     CardOf([] {
@@ -206,7 +209,8 @@ static void FilesPage() {
     CardOf([] {
         Row(L"Row height", L"", [](float r, float cy) { return Seg(r, cy, {L"Compact", L"Normal", L"Roomy"}, P.density, L"dens", [](int i) { P.density = i; SavePrefs(); ViewChanged(); }); }, true);
         Look(L"Show in groups", L"Today, Yesterday, Last week\x2026 They follow whatever you sort by. Ctrl+G does the same.", P.group);
-        Look(L"Date column", L"", P.colDate); Look(L"Type column", L"", P.colType);
+        Look(L"Toolbar", L"Cut, copy, paste, rename, share and more above the list.", P.tools); Look(L"Checkboxes", L"Select several things without holding Ctrl.", P.checks);
+        Look(L"Changed column", L"Drag the lines between columns to make them wider.", P.colDate); Look(L"Created column", L"", P.colMade); Look(L"Type column", L"", P.colType);
         Look(L"Size bars", L"A small bar under each size, so the big things stand out.", P.bars);
         Row(L"Dates", L"", [](float r, float cy) { return Seg(r, cy, {L"Today, 14:05", L"19 Dec 2026, 14:05"}, P.exactDates, L"dates", [](int i) { P.exactDates = i; SavePrefs(); ViewChanged(); }); });
     });
@@ -220,7 +224,7 @@ static void FilesPage() {
 static void HomePage() {
     Head(L"Home and sidebar");
     CardOf([] { Look(L"Greeting and big search box", L"", P.homeHello, true); Look(L"Drives", L"", P.homeDrives); Look(L"Pinned folders", L"", P.homePins); Look(L"Folders you use most", L"Shelf keeps count on this PC only.", P.homeOften); Look(L"Changed recently", L"Your newest files, with previews. Needs Everything.", P.homeRecent); });
-    CardOf([] { Look(L"Wide sidebar", L"Off shows icons only. Ctrl+B does the same.", P.side, true); Look(L"Drives in the sidebar", L"", P.sideDrives); Look(L"Recycle Bin in the sidebar", L"", P.sideBin); });
+    CardOf([] { Look(L"Wide sidebar", L"Off shows icons only. Ctrl+B does the same.", P.side, true); Look(L"Gallery in the sidebar", L"Every photo and video in your folders, newest first.", P.sideGallery); Look(L"Drives in the sidebar", L"", P.sideDrives); Look(L"Network in the sidebar", L"", P.sideNet); Look(L"Recycle Bin in the sidebar", L"", P.sideBin); });
     Text(L"Pin a folder by right-clicking it.", R(X + 4, Y, WD, 20), f11, T.muted); Y += 24;
 }
 static void SearchPage() {
@@ -249,7 +253,7 @@ static void KeysPage() {
     Head(L"Shortcuts");
     CardOf([] {
         struct { const wchar_t *a, *b; } const k[] = {{L"Ctrl+K", L"Go to any folder, or run a command"}, {L"Ctrl+F", L"Search"}, {L"Ctrl+\\", L"Split view: two folders side by side"}, {L"F6", L"Switch to the other side"}, {L"F7 / F8", L"Copy / move to the other side"}, {L"Ctrl+L", L"Type a path"}, {L"Ctrl+T / Ctrl+W", L"New tab / close tab"}, {L"Ctrl+Shift+T", L"Reopen a closed tab"}, {L"Ctrl+Tab", L"Next tab"}, {L"Ctrl+N", L"New window"}, {L"Alt+Left / Right / Up", L"Back / forward / parent folder"}, {L"Space", L"Quick look at the selected file"}, {L"F2", L"Rename, also many at once"}, {L"Delete / Shift+Delete", L"Recycle Bin / delete for good"},
-            {L"Ctrl+C, X, V", L"Copy, cut, paste (also to and from Windows Explorer)"}, {L"Ctrl+Z", L"Undo: rename, move, copy, delete, new folder"}, {L"Ctrl+Shift+N", L"New folder"}, {L"Ctrl+Shift+C", L"Copy the path"}, {L"Ctrl+H", L"Show or hide hidden files"}, {L"Ctrl+1 / 2 / 3", L"List / tiles / size map"}, {L"Ctrl+G", L"Groups"}, {L"Ctrl+B", L"Wide or narrow sidebar"}, {L"Ctrl+P", L"Show or hide the preview"}, {L"Ctrl+mouse wheel", L"Tile size"}, {L"Middle click", L"Open a folder in a new tab"}, {L"F5", L"Reload"}};
+            {L"Ctrl+C, X, V", L"Copy, cut, paste (also to and from Windows Explorer)"}, {L"Ctrl+Z / Ctrl+Y", L"Undo / redo: rename, move, copy, delete, new folder"}, {L"Ctrl+A / Ctrl+I", L"Select everything / swap the selection"}, {L"Ctrl+Shift+N", L"New folder"}, {L"Ctrl+Shift+C", L"Copy the path"}, {L"Ctrl+H", L"Show or hide hidden files"}, {L"Ctrl+1 / 2 / 3 / 4", L"List / tiles / size map / columns"}, {L"Ctrl+G", L"Groups"}, {L"Ctrl+B", L"Wide or narrow sidebar"}, {L"Ctrl+P", L"Show or hide the preview"}, {L"Ctrl+mouse wheel", L"Tile size"}, {L"Middle click", L"Open a folder in a new tab"}, {L"F5", L"Reload"}};
         Y += 10; for (auto& t : k) { if (!dry) { Text(t.a, R(X + 16, Y, 190, 24), f12, T.text); Text(t.b, R(X + 210, Y, WD - 226, 24), f12, T.muted); } Y += 28; } Y += 6;
     });
 }

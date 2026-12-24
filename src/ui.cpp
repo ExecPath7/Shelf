@@ -51,8 +51,9 @@ template <class F> static void EachPref(F f) {
     f(L"Start", P.start); f(L"AskDelete", P.askDelete); f(L"StartEverything", P.startEv); f(L"FolderSizes", P.folderSizes); f(L"Scope", P.scope); f(L"FolderStyle", P.folderStyle);
     f(L"Ver", P.ver); f(L"Density", P.density); f(L"Corners", P.corners); f(L"Icons", P.icons); f(L"Group", P.group); f(L"Sidebar", P.side); f(L"OneClick", P.oneClick); f(L"ExactDates", P.exactDates); f(L"Bars", P.bars); f(L"NewTab", P.newTab); f(L"ColType", P.colType); f(L"ColDate", P.colDate); f(L"Peek", P.peek);
     f(L"HomeHello", P.homeHello); f(L"HomeDrives", P.homeDrives); f(L"HomePins", P.homePins); f(L"HomeRecent", P.homeRecent); f(L"HomeOften", P.homeOften); f(L"Split", P.split); f(L"Share", P.share); f(L"Play", P.play); f(L"SideDrives", P.sideDrives); f(L"SideBin", P.sideBin);
+    f(L"Toolbar", P.tools); f(L"Checks", P.checks); f(L"BlankUp", P.blankUp); f(L"Reuse", P.reuse); f(L"SideNetwork", P.sideNet); f(L"SideGallery", P.sideGallery); f(L"ColCreated", P.colMade); f(L"WidthDate", P.wDate); f(L"WidthType", P.wType); f(L"WidthSize", P.wSize); f(L"WidthCreated", P.wMade); f(L"Suggest", P.sugg);
 }
-template <class F> static void EachText(F f) { f(L"Font", P.font); f(L"Image", P.image); f(L"Tabs", P.tabs); f(L"Pins", P.pins); f(L"Visits", P.visits); }
+template <class F> static void EachText(F f) { f(L"Font", P.font); f(L"Image", P.image); f(L"Tabs", P.tabs); f(L"Pins", P.pins); f(L"Visits", P.visits); f(L"Tree", P.tree); }
 static std::unordered_map<wstring, wstring> g_saved;       // what the registry holds, so a change only writes what is different
 void SavePrefs() {
     HKEY k = nullptr; auto fresh = [&](const wchar_t* n, wstring v) { auto [i, isNew] = g_saved.try_emplace(n); if (!isNew && i->second == v) return false; i->second = std::move(v); return k || !RegCreateKeyExW(HKEY_CURRENT_USER, KEY, 0, nullptr, 0, KEY_WRITE, nullptr, &k, nullptr); };
@@ -71,7 +72,7 @@ void LoadPrefs() {
     if (P.ver < 2) { P.ver = 2; if (!P.glow && P.image.empty()) P.glow = 1; }       // 0.2 comes with a soft light in the corner
     if (P.ver < 3) { P.ver = 3; if (P.glow && P.image.empty()) P.glow = 3; }        // 0.5 comes with Aurora
     P.density = std::min<DWORD>(P.density, 2); P.corners = std::min<DWORD>(P.corners, 2); P.icons = std::min<DWORD>(P.icons, 1); P.newTab = std::min<DWORD>(P.newTab, 1);
-    P.view = std::min<DWORD>(P.view, 1); P.tile = std::min<DWORD>(P.tile, 2); P.sort = std::min<DWORD>(P.sort, 3); P.start = std::min<DWORD>(P.start, 1); P.scope = std::min<DWORD>(P.scope, 1);
+    P.view = std::min<DWORD>(P.view, 1); P.tile = std::min<DWORD>(P.tile, 2); P.sort = std::min<DWORD>(P.sort, 4); for (DWORD* c : {&P.wDate, &P.wType, &P.wSize, &P.wMade}) *c = std::clamp<DWORD>(*c, 70, 400); P.start = std::min<DWORD>(P.start, 1); P.scope = std::min<DWORD>(P.scope, 1);
     for (DWORD* c : {&P.bg, &P.text, &P.accent}) *c &= 0xFFFFFF;
 }
 
@@ -187,7 +188,7 @@ bool BeginFrame() {
 }
 void EndFrame() {
     g_wasMoving = g_anim;
-    if (rt->EndDraw() == (HRESULT)D2DERR_RECREATE_TARGET) { DropTarget(); Redraw(); }
+    static int bad; if (FAILED(rt->EndDraw())) { DropTarget(); if (bad++ < 5) Redraw(); } else bad = 0;      // whatever went wrong, start with a clean slate
     if (g_anim) Redraw();
 }
 static float Step(const wstring& key, float target, float speed, bool on, bool& moving, float close) {
@@ -201,6 +202,7 @@ static float Step(const wstring& key, float target, float speed, bool on, bool& 
 wstring g_tag;
 float Ease(const wstring& key, float target, float speed) { return Step(g_tag.empty() ? key : g_tag + key, target, speed, P.anim && g_motion, g_anim, .004f); }
 void Restart(const wstring& key, float from) { g_ease[key] = {from, g_frame}; }
+float Spring(const wstring& key) { float t = Ease(key, 1, 9); return t >= 1 ? 1 : 1 - (1 - t) * (1 - t) * std::cos(t * 6); }
 
 // ---------- background: painted once, then reused as a single bitmap ----------
 bool LoadBackdropImage(const wstring& path) {
@@ -267,7 +269,10 @@ void Backdrop(float w, float h) {
 // ---------- drawing helpers ----------
 D2D1_RECT_F R(float x, float y, float w, float h) { return {x, y, x + w, y + h}; }
 bool In(const D2D1_RECT_F& r) { return g_mouse.x >= r.left && g_mouse.x < r.right && g_mouse.y >= r.top && g_mouse.y < r.bottom; }
-ID2D1Brush* B(UINT32 c, float a) { br->SetColor(D2D1::ColorF(c, a)); return br; }
+float g_alpha = 1, g_lid = 0;
+ID2D1Brush* B(UINT32 c, float a) { br->SetColor(D2D1::ColorF(c, a * g_alpha)); return br; }
+Zoom::Zoom(D2D1_POINT_2F at, float k) { rt->GetTransform(&old); rt->SetTransform(D2D1::Matrix3x2F::Scale(k, k, at) * *D2D1::Matrix3x2F::ReinterpretBaseType(&old)); }
+Zoom::~Zoom() { rt->SetTransform(old); }
 // "Corners" in the settings; anything drawn as a pill or a circle stays one.
 static float Rad(const D2D1_RECT_F& r, float rad) { if (!P.corners || rad >= std::min(r.right - r.left, r.bottom - r.top) / 2 - .6f) return rad; return rad * (P.corners == 1 ? .5f : 0); }
 void Fill(D2D1_RECT_F r, UINT32 c, float rad, float a) { rad = Rad(r, rad); if (rad) rt->FillRoundedRectangle({r, rad, rad}, B(c, a)); else rt->FillRectangle(r, B(c, a)); }
@@ -278,7 +283,7 @@ static ID2D1LinearGradientBrush* Grad(UINT32 a, UINT32 b) {
     if (!g) { D2D1_GRADIENT_STOP st[] = {{0, D2D1::ColorF(a)}, {1, D2D1::ColorF(b)}}; ComPtr<ID2D1GradientStopCollection> c; if (SUCCEEDED(rt->CreateGradientStopCollection(st, 2, c.GetAddressOf()))) rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0, 0}, {0, 1}), c.Get(), g.GetAddressOf()); }
     return g.Get();
 }
-void Shine(D2D1_RECT_F r, UINT32 top, UINT32 bottom, float rad, float a) { rad = Rad(r, rad); auto* g = Grad(top, bottom); if (!g) { Fill(r, bottom, rad, a); return; } g->SetStartPoint({0, r.top}); g->SetEndPoint({0, r.bottom}); g->SetOpacity(a); rt->FillRoundedRectangle({r, rad, rad}, g); }
+void Shine(D2D1_RECT_F r, UINT32 top, UINT32 bottom, float rad, float a) { rad = Rad(r, rad); auto* g = Grad(top, bottom); if (!g) { Fill(r, bottom, rad, a); return; } g->SetStartPoint({0, r.top}); g->SetEndPoint({0, r.bottom}); g->SetOpacity(a * g_alpha); rt->FillRoundedRectangle({r, rad, rad}, g); }
 void Ring(D2D1_POINT_2F c, float rad, float width, float part, UINT32 col, UINT32 back) {
     rt->DrawEllipse({c, rad, rad}, B(back), width); part = std::clamp(part, 0.f, .9999f); if (part <= .004f) return;
     ComPtr<ID2D1PathGeometry> g; ComPtr<ID2D1GeometrySink> k; if (FAILED(g_d2d->CreatePathGeometry(g.GetAddressOf())) || FAILED(g->Open(k.GetAddressOf()))) return;
@@ -305,10 +310,10 @@ void DrawPicture(const std::shared_ptr<const Pixels>& p, D2D1_RECT_F box, float 
     float bw = box.right - box.left, bh = box.bottom - box.top, k = std::min(bw / p->w, bh / p->h); if (!grow) k = std::min(k, 96 / g_ui);
     float w = p->w * k, h = p->h * k, x = box.left + (bw - w) / 2, y = box.top + (bh - h) / 2;
     float px = g_ui / 96; x = std::round(x * px) / px; y = std::round(y * px) / px;
-    if (!round) { rt->DrawBitmap(e->bmp.Get(), R(x, y, w, h), alpha, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR); return; }
+    if (!round) { rt->DrawBitmap(e->bmp.Get(), R(x, y, w, h), alpha * g_alpha, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR); return; }
     if (!e->brush) rt->CreateBitmapBrush(e->bmp.Get(), e->brush.GetAddressOf());
     if (!e->brush) return;
-    e->brush->SetTransform(D2D1::Matrix3x2F(k, 0, 0, k, x, y)); e->brush->SetOpacity(alpha); rt->FillRoundedRectangle({R(x, y, w, h), round, round}, e->brush.Get());
+    e->brush->SetTransform(D2D1::Matrix3x2F(k, 0, 0, k, x, y)); e->brush->SetOpacity(alpha * g_alpha); rt->FillRoundedRectangle({R(x, y, w, h), round, round}, e->brush.Get());
 }
 
 void DrawCover(const std::shared_ptr<const Pixels>& p, D2D1_RECT_F r, float alpha, float round) {
@@ -316,7 +321,7 @@ void DrawCover(const std::shared_ptr<const Pixels>& p, D2D1_RECT_F r, float alph
     if (!e->brush) rt->CreateBitmapBrush(e->bmp.Get(), e->brush.GetAddressOf());
     if (!e->brush) return;
     float w = r.right - r.left, h = r.bottom - r.top, k = std::max(w / p->w, h / p->h); round = Rad(r, round);
-    e->brush->SetTransform(D2D1::Matrix3x2F(k, 0, 0, k, r.left + (w - p->w * k) / 2, r.top + (h - p->h * k) / 2)); e->brush->SetOpacity(alpha); rt->FillRoundedRectangle({r, round, round}, e->brush.Get());
+    e->brush->SetTransform(D2D1::Matrix3x2F(k, 0, 0, k, r.left + (w - p->w * k) / 2, r.top + (h - p->h * k) / 2)); e->brush->SetOpacity(alpha * g_alpha); rt->FillRoundedRectangle({r, round, round}, e->brush.Get());
 }
 
 // ---------- Shelf's own artwork ----------
@@ -331,10 +336,11 @@ void FolderPic(D2D1_RECT_F r, UINT32 c, float a, bool paper, const wchar_t* glyp
     }
     float w = r.right - r.left, h = r.bottom - r.top, s = std::min(w / 100, h / 84), x = r.left + (w - 100 * s) / 2, y = r.top + (h - 84 * s) / 2; bool big = w > 60;
     D2D1_MATRIX_3X2_F old; rt->GetTransform(&old); rt->SetTransform(D2D1::Matrix3x2F(s, 0, 0, s, x, y) * *D2D1::Matrix3x2F::ReinterpretBaseType(&old)); DWORD cs = P.corners; P.corners = 0;
-    if (auto* g = Grad(Mix(c, 0, .18f), Mix(c, 0, .38f))) { g->SetStartPoint({0, 0}); g->SetEndPoint({0, 60}); g->SetOpacity(a); rt->FillGeometry(g_folder.Get(), g); }
-    if (peek) { Fill(R(8, 14, 84, 40), 0xFFFFFF, 5, a); DrawCover(peek, R(10, 16, 80, 46), a, 4); }
-    else if (paper) { if (big) Fill(R(13, 14, 74, 30), Mix(c, 0xFFFFFF, .62f), 4, a); Fill(R(9, 18, 82, 30), Mix(c, 0xFFFFFF, .9f), 4, a); }
-    auto front = R(0, peek ? 38.f : 26.f, 100, peek ? 44.f : 56.f); Shine(front, Mix(c, 0xFFFFFF, .26f), Mix(c, 0, .06f), 10, a); if (big) Fill(R(9, front.top + .8f, 82, .9f), 0xFFFFFF, 0, .35f * a);
+    if (auto* g = Grad(Mix(c, 0, .18f), Mix(c, 0, .38f))) { g->SetStartPoint({0, 0}); g->SetEndPoint({0, 60}); g->SetOpacity(a * g_alpha); rt->FillGeometry(g_folder.Get(), g); }
+    float lid = std::clamp(g_lid, 0.f, 1.2f); g_lid = 0;       // hovering lifts the paper and lowers the front a little
+    if (peek) { Fill(R(8, 14 - 9 * lid, 84, 40), 0xFFFFFF, 5, a); DrawCover(peek, R(10, 16 - 9 * lid, 80, 46), a, 4); }
+    else if (paper) { if (big) Fill(R(13, 14 - 11 * lid, 74, 30), Mix(c, 0xFFFFFF, .62f), 4, a); Fill(R(9, 18 - 6 * lid, 82, 30), Mix(c, 0xFFFFFF, .9f), 4, a); }
+    float low = (peek ? 38.f : 26.f) + 5 * lid; auto front = R(0, low, 100, 82 - low); Shine(front, Mix(c, 0xFFFFFF, .26f), Mix(c, 0, .06f), 10, a); if (big) Fill(R(9, front.top + .8f, 82, .9f), 0xFFFFFF, 0, .35f * a);
     if (glyph && big) { D2D1_MATRIX_3X2_F m = D2D1::Matrix3x2F(s * .62f, 0, 0, s * .62f, x, y) * *D2D1::Matrix3x2F::ReinterpretBaseType(&old); rt->SetTransform(m); float gy = (front.top + front.bottom) / 2 / .62f; Text(glyph, R(50 / .62f - 30, gy - 30, 60, 60), fIconBig, Mix(c, 0xFFFFFF, .88f), 1); }
     P.corners = cs; rt->SetTransform(old);
 }
@@ -360,10 +366,10 @@ void FilePic(D2D1_RECT_F r, const wstring& ext, float a) {
     auto& k = KindFor(ext); float w = r.right - r.left, h = r.bottom - r.top, s = std::min(w / 80, h / 100), x = r.left + (w - 80 * s) / 2, y = r.top + (h - 100 * s) / 2; bool big = w > 40;
     D2D1_MATRIX_3X2_F old; rt->GetTransform(&old); auto world = *D2D1::Matrix3x2F::ReinterpretBaseType(&old), base = D2D1::Matrix3x2F(s, 0, 0, s, x, y) * world; rt->SetTransform(base); DWORD cs = P.corners; P.corners = 0;
     if (!big) {     // in the list: a small coloured page
-        if (auto* g = Grad(Mix(k.c, 0xFFFFFF, .18f), k.c)) { g->SetStartPoint({0, 0}); g->SetEndPoint({0, 100}); g->SetOpacity(a); rt->FillGeometry(g_page.Get(), g); } rt->FillGeometry(g_fold.Get(), B(Mix(k.c, 0xFFFFFF, .6f), a));
+        if (auto* g = Grad(Mix(k.c, 0xFFFFFF, .18f), k.c)) { g->SetStartPoint({0, 0}); g->SetEndPoint({0, 100}); g->SetOpacity(a * g_alpha); rt->FillGeometry(g_page.Get(), g); } rt->FillGeometry(g_fold.Get(), B(Mix(k.c, 0xFFFFFF, .6f), a));
         Fill(R(17, 47, 46, 8), 0xFFFFFF, 4, .9f * a); Fill(R(17, 67, 32, 8), 0xFFFFFF, 4, .9f * a);
     } else {
-        UINT32 lo = T.light ? 0xE9EDF3 : 0xD5DAE2; if (auto* g = Grad(0xFFFFFF, lo)) { g->SetStartPoint({0, 0}); g->SetEndPoint({0, 100}); g->SetOpacity(a); rt->FillGeometry(g_page.Get(), g); } if (T.light) rt->DrawGeometry(g_page.Get(), B(0xC9D0DA, a), .8f); rt->FillGeometry(g_fold.Get(), B(Mix(k.c, 0xFFFFFF, .45f), a));
+        UINT32 lo = T.light ? 0xE9EDF3 : 0xD5DAE2; if (auto* g = Grad(0xFFFFFF, lo)) { g->SetStartPoint({0, 0}); g->SetEndPoint({0, 100}); g->SetOpacity(a * g_alpha); rt->FillGeometry(g_page.Get(), g); } if (T.light) rt->DrawGeometry(g_page.Get(), B(0xC9D0DA, a), .8f); rt->FillGeometry(g_fold.Get(), B(Mix(k.c, 0xFFFFFF, .45f), a));
         rt->SetTransform(D2D1::Matrix3x2F(s * .75f, 0, 0, s * .75f, x, y) * world); Text(k.glyph, R(40 / .75f - 30, 43 / .75f - 30, 60, 60), fIconBig, k.c, 1); rt->SetTransform(base);
         wstring l = ext.size() > 1 ? ext.substr(1, 5) : L""; CharUpperBuffW(l.data(), (DWORD)l.size()); if (!l.empty()) { float lw = TextW(l, f13b) + 14; auto b = R(40 - lw / 2, 70, lw, 20); Shine(b, Mix(k.c, 0xFFFFFF, .12f), k.c, 6, a); Text(l, b, f13b, 0xFFFFFF, 1); }
     }

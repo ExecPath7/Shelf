@@ -14,7 +14,7 @@
 using std::wstring;
 using Microsoft::WRL::ComPtr;
 #define APP L"Shelf"
-#define VERSION L"0.5"
+#define VERSION L"0.6"
 
 // ---------- settings ----------
 struct Prefs {
@@ -26,7 +26,8 @@ struct Prefs {
     DWORD askDelete = 0, startEv = 0, folderSizes = 1, scope = 0, folderStyle = 0;
     DWORD ver = 0, density = 1, corners = 0, icons = 0, group = 0, side = 1, oneClick = 0, exactDates = 0, bars = 1, newTab = 0, colType = 1, colDate = 1, peek = 1;
     DWORD homeHello = 1, homeDrives = 1, homePins = 1, homeRecent = 1, homeOften = 1, split = 0, share = 50, play = 1, sideDrives = 1, sideBin = 1;
-    wstring font = L"Inter", image, tabs, pins, visits;
+    DWORD tools = 1, checks = 0, blankUp = 1, reuse = 1, sideNet = 0, sideGallery = 1, colMade = 0, wDate = 128, wType = 130, wSize = 108, wMade = 128, sugg = 1;
+    wstring font = L"Inter", image, tabs, pins, visits, tree;
 };
 extern Prefs P;
 void LoadPrefs();
@@ -48,10 +49,12 @@ extern D2D1_POINT_2F g_mouse;
 extern bool g_anim;         // something is still moving: draw another frame
 extern float g_dt;
 extern unsigned g_frame;
+extern float g_alpha;       // everything drawn is multiplied by this, for fading
+extern float g_lid;         // how far the next folder picture is open, 0 to 1
 
 struct Pixels { int w = 0, h = 0; std::vector<uint32_t> px; };       // premultiplied BGRA
 
-enum Hit { H_NONE, H_ACT, H_ROW, H_LIST, H_TAB, H_CAPTION, H_MAX, H_SIDE, H_CRUMB, H_BLOCK, H_PANE, H_SPLIT };
+enum Hit { H_NONE, H_ACT, H_ROW, H_LIST, H_TAB, H_CAPTION, H_MAX, H_SIDE, H_CRUMB, H_BLOCK, H_PANE, H_SPLIT, H_COLUMN, H_HEAD };
 struct Zone { D2D1_RECT_F r; Hit id; int arg; std::function<void()> act, alt; };     // alt: middle click
 extern std::vector<Zone> g_zones;
 
@@ -85,6 +88,9 @@ void DrawPicture(const std::shared_ptr<const Pixels>& p, D2D1_RECT_F box, float 
 extern wstring g_tag;                    // put before every Ease key, so two panes showing the same thing move on their own
 float Ease(const wstring& key, float target, float speed = 16);
 void Restart(const wstring& key, float from);
+float Spring(const wstring& key);       // 0 to 1 with a little overshoot after a Restart, for things that pop
+struct Fade { float old; Fade(float a) : old(g_alpha) { g_alpha *= a; } ~Fade() { g_alpha = old; } };
+struct Zoom { D2D1_MATRIX_3X2_F old; Zoom(D2D1_POINT_2F at, float k); ~Zoom(); };
 void Add(D2D1_RECT_F r, Hit id, int arg = 0, std::function<void()> act = {}, std::function<void()> alt = {});
 bool LoadBackdropImage(const wstring& path);
 void Toast(wstring t, bool bad = false, const wchar_t* action = nullptr, std::function<void()> act = {});

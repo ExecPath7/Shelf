@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(Shelf LANGUAGES C CXX RC)
 set(CMAKE_CXX_STANDARD 20)
-add_executable(Shelf WIN32 main.cpp ui.cpp settings.cpp fs.cpp everything.cpp selftest.cpp zip.cpp media.cpp dups.cpp code.cpp miniz/miniz.c miniz/miniz_tdef.c miniz/miniz_tinfl.c miniz/miniz_zip.c app.rc)
+add_executable(Shelf WIN32 main.cpp ui.cpp settings.cpp fs.cpp everything.cpp selftest.cpp zip.cpp media.cpp dups.cpp code.cpp places.cpp catch.cpp share.cpp hear.cpp miniz/miniz.c miniz/miniz_tdef.c miniz/miniz_tinfl.c miniz/miniz_zip.c app.rc)
 target_compile_definitions(Shelf PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 target_link_libraries(Shelf d2d1 dwrite dxgi dwmapi comctl32 shell32 shlwapi ole32 oleaut32 uuid advapi32 gdi32 user32 comdlg32 windowscodecs bcrypt)
 if(MINGW)

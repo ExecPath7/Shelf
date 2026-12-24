@@ -17,11 +17,11 @@
 #include <unordered_map>
 
 // ---------- paths ----------
-wstring Ent::path() const { return Join(dir, name); }
+wstring Ent::path() const { return real.empty() ? Join(dir, name) : real; }
 wstring Join(const wstring& d, const wstring& n) { return d.empty() ? n : d.back() == L'\\' ? d + n : d + L'\\' + n; }
-wstring Leaf(const wstring& p) { auto i = p.find_last_of(L'\\'); return i == p.npos || i + 1 == p.size() ? p : p.substr(i + 1); }
+wstring Leaf(const wstring& p) { if (wstring n, a; Special(p) && PlaceName(p, n, a)) return n; auto i = p.find_last_of(L'\\'); return i == p.npos || i + 1 == p.size() ? p : p.substr(i + 1); }
 wstring Parent(const wstring& p) {
-    if (p.size() <= 3) return L"";
+    if (p.size() <= 3) return L""; if (wstring n, a; Special(p)) return PlaceName(p, n, a) ? a : p.starts_with(L"\\\\") ? wstring(NETWORK) : L"";
     auto i = p.find_last_of(L'\\'); if (i == p.npos) return L"";
     if (p.starts_with(L"\\\\")) { auto s = p.find(L'\\', 2); return s == p.npos || s == i ? L"" : p.substr(0, i); }      // \\server\share has nothing above it we can list
     return i == 2 ? p.substr(0, 3) : p.substr(0, i);
@@ -72,7 +72,7 @@ void SortEnts(std::vector<Ent>& v, int by, bool desc, bool folders) {
     std::sort(at.begin(), at.end(), [&](unsigned x, unsigned y) {
         auto &a = v[x], &b = v[y]; if (folders && a.folder() != b.folder()) return a.folder();
         int c = 0; auto num = [](uint64_t p, uint64_t q) { return p < q ? -1 : p > q; };
-        if (by == 1) c = num(a.time, b.time); else if (by == 2) c = lstrcmpiW(types[x].c_str(), types[y].c_str()); else if (by == 3) c = num(a.size + 1, b.size + 1);       // unknown sizes count as nothing
+        if (by == 1) c = num(a.time, b.time); else if (by == 2) c = lstrcmpiW(types[x].c_str(), types[y].c_str()); else if (by == 3) c = num(a.size + 1, b.size + 1); else if (by == 4) c = num(a.made, b.made);       // unknown sizes count as nothing
         if (!c) { c = names(x, y); if (by) return c < 0 || (!c && x < y); }
         return c ? desc ? c > 0 : c < 0 : x < y;
     });
@@ -80,6 +80,7 @@ void SortEnts(std::vector<Ent>& v, int by, bool desc, bool folders) {
 }
 
 // ---------- reading folders ----------
+static std::mutex g_treeLock;
 static uint64_t U(FILETIME f) { return uint64_t(f.dwHighDateTime) << 32 | f.dwLowDateTime; }
 static wstring Problem(DWORD e) {
     switch (e) {
@@ -91,11 +92,12 @@ static wstring Problem(DWORD e) {
     wchar_t b[300]; return FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, e, 0, b, 300, nullptr) ? b : L"This folder can't be opened.";
 }
 static Ent FromFind(const WIN32_FIND_DATAW& d, const wstring& dir) {
-    Ent e; e.name = d.cFileName; e.dir = dir; e.attr = d.dwFileAttributes; e.time = U(d.ftLastWriteTime); e.size = e.folder() ? UNKNOWN : uint64_t(d.nFileSizeHigh) << 32 | d.nFileSizeLow; return e;
+    Ent e; e.name = d.cFileName; e.dir = dir; e.attr = d.dwFileAttributes; e.time = U(d.ftLastWriteTime); e.made = U(d.ftCreationTime); e.size = e.folder() ? UNKNOWN : uint64_t(d.nFileSizeHigh) << 32 | d.nFileSizeLow; return e;
 }
 static bool Dots(const wchar_t* n) { return n[0] == L'.' && (!n[1] || (n[1] == L'.' && !n[2])); }
 static bool Shown(DWORD a, bool hidden) { return (hidden || !(a & FILE_ATTRIBUTE_HIDDEN)) && (a & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) != (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM); }
 void ListAsync(const wstring& path, unsigned gen, bool hidden, int sort, bool desc) {
+    if (Special(path)) return PlaceAsync(path, gen, hidden, sort, desc);
     std::thread([=] {
         auto* r = new Listed{gen, path}; WIN32_FIND_DATAW d;
         HANDLE h = FindFirstFileExW(Long(Join(path, L"*")).c_str(), FindExInfoBasic, &d, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
@@ -140,10 +142,28 @@ void DrivesAsync() {
             d.name = (n[0] ? wstring(n) : d.type == DRIVE_REMOVABLE ? L"USB drive" : d.type == DRIVE_CDROM ? L"DVD drive" : d.type == DRIVE_REMOTE ? L"Network drive" : L"Local disk") + L" (" + d.root.substr(0, 2) + L")";
             v->push_back(d);
         }
+        static std::mutex one; static std::vector<Drive> had; { std::lock_guard g(one); for (auto& d : had) v->push_back(d); } auto* again = new std::vector<Drive>(*v);
         if (!PostMessageW(g_wnd, M_DRIVES, 0, (LPARAM)v)) delete v;
+        OleInitialize(nullptr); auto now = Gadgets(); OleUninitialize(); bool same = true; { std::lock_guard g(one); same = now.size() == had.size(); for (size_t i = 0; same && i < now.size(); i++) same = now[i].root == had[i].root; had = now; }      // phones take Windows longer, so they follow
+        if (same) { delete again; return; } std::erase_if(*again, [](auto& d) { return d.type == GADGET; }); for (auto& d : now) again->push_back(d); if (!PostMessageW(g_wnd, M_DRIVES, 0, (LPARAM)again)) delete again;
     }).detach();
 }
-void NameDrives(const std::vector<Drive>& v) { g_driveNames.clear(); for (auto& d : v) g_driveNames[d.root] = d.name; }
+void BranchAsync(const wstring& path, bool hidden) {
+    std::thread([=] {
+        auto* b = new Branch{path, {}}; std::vector<Ent> v; WIN32_FIND_DATAW d; HANDLE h = FindFirstFileExW(Long(Join(path, L"*")).c_str(), FindExInfoBasic, &d, FindExSearchLimitToDirectories, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+        if (h != INVALID_HANDLE_VALUE) { do if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY && !Dots(d.cFileName) && Shown(d.dwFileAttributes, hidden) && v.size() < 2000) v.push_back(FromFind(d, path)); while (FindNextFileW(h, &d)); FindClose(h); }
+        SortEnts(v, 0, false); for (auto& e : v) b->kids.push_back(e.path()); if (!PostMessageW(g_wnd, M_TREE, 0, (LPARAM)b)) delete b;
+    }).detach();
+}
+void RecentLinksAsync() {
+    std::thread([] {
+        OleInitialize(nullptr); auto* o = new std::vector<Ent>; std::vector<std::pair<uint64_t, wstring>> l; WIN32_FIND_DATAW d; wstring dir = Known(FOLDERID_Recent); HANDLE h = dir.empty() ? INVALID_HANDLE_VALUE : FindFirstFileW(Join(dir, L"*.lnk").c_str(), &d);
+        if (h != INVALID_HANDLE_VALUE) { do l.push_back({U(d.ftLastWriteTime), Join(dir, d.cFileName)}); while (FindNextFileW(h, &d)); FindClose(h); }
+        std::sort(l.rbegin(), l.rend()); std::set<wstring> had; for (auto& [t, p] : l) { if (o->size() >= 30) break; wstring to = LinkTarget(p); if (to.size() < 4 || to[1] != L':' || !had.insert(to).second) continue; WIN32_FILE_ATTRIBUTE_DATA a; if (!GetFileAttributesExW(Long(to).c_str(), GetFileExInfoStandard, &a) || a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue; Ent e; e.name = Leaf(to); e.dir = Parent(to); e.attr = a.dwFileAttributes; e.time = U(a.ftLastWriteTime); e.size = uint64_t(a.nFileSizeHigh) << 32 | a.nFileSizeLow; o->push_back(e); }
+        if (!PostMessageW(g_wnd, M_LINKS, 0, (LPARAM)o)) delete o; OleUninitialize();
+    }).detach();
+}
+void NameDrives(const std::vector<Drive>& v) { g_driveNames.clear(); for (auto& d : v) if (d.type != GADGET) g_driveNames[d.root] = d.name; }
 
 static const IID ImageListId{0x46EB5926, 0x582E, 0x4017, {0x9F, 0xDF, 0xE8, 0x99, 0x8D, 0xAA, 0x09, 0x50}};
 // ---------- icons and thumbnails ----------
@@ -236,7 +256,7 @@ bool HasThumb(const Ent& e) {
     return !e.folder() && s.count(Ext(e.name)) && !(e.attr & (FILE_ATTRIBUTE_OFFLINE | 0x400000));      // never pull a cloud file down just to draw it
 }
 std::shared_ptr<const Pixels> Thumb(const Ent& e, int px) { return HasThumb(e) ? Fetch({F(L"t%d:%llu:", px, e.time) + e.path(), e.path(), 0, px, true, true}) : nullptr; }
-std::shared_ptr<const Pixels> Peek(const Ent& e) { return P.peek && e.folder() && !e.path().starts_with(L"\\\\") ? Fetch({F(L"p%llu:", e.time) + e.path(), e.path(), 0, 256, true, true, true}) : nullptr; }
+std::shared_ptr<const Pixels> Peek(const Ent& e) { return P.peek && e.folder() && e.real.empty() && !e.path().starts_with(L"\\\\") ? Fetch({F(L"p%llu:", e.time) + e.path(), e.path(), 0, 256, true, true, true}) : nullptr; }
 void PixelsArrived(LPARAM l) {
     std::unique_ptr<Got> g((Got*)l); auto& c = g_cache[g->key]; if (c.p) g_held -= c.p->px.size() * 4; if (g->p) g_held += g->p->px.size() * 4; c.p = g->p; c.ready = true; c.used = g_frame;
     size_t sum = g_held;
@@ -285,7 +305,7 @@ void DetailAsync(const Ent& e) {
 
 // ---------- changing files: Windows does the work, so you get its progress window, conflict questions and Recycle Bin ----------
 struct Sink : IFileOperationProgressSink {
-    LONG refs = 1; std::vector<std::pair<wstring, wstring>> made;
+    ULONGLONG told = 0; int kind = 0; LONG refs = 1; std::vector<std::pair<wstring, wstring>> made;
     static wstring Path(IShellItem* i) { PWSTR s = nullptr; wstring r; if (i && SUCCEEDED(i->GetDisplayName(SIGDN_FILESYSPATH, &s)) && s) r = s; CoTaskMemFree(s); return r; }
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID r, void** o) override { if (r == IID_IUnknown || r == IID_IFileOperationProgressSink) { *o = this; AddRef(); return S_OK; } *o = nullptr; return E_NOINTERFACE; }
     ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&refs); }
@@ -302,7 +322,7 @@ struct Sink : IFileOperationProgressSink {
     HRESULT STDMETHODCALLTYPE PostDeleteItem(DWORD, IShellItem* i, HRESULT h, IShellItem*) override { if (SUCCEEDED(h)) made.push_back({Path(i), L""}); return S_OK; }
     HRESULT STDMETHODCALLTYPE PreNewItem(DWORD, IShellItem*, LPCWSTR) override { return S_OK; }
     HRESULT STDMETHODCALLTYPE PostNewItem(DWORD, IShellItem*, LPCWSTR, LPCWSTR, DWORD, HRESULT h, IShellItem* m) override { if (SUCCEEDED(h) && m) made.push_back({L"", Path(m)}); return S_OK; }
-    HRESULT STDMETHODCALLTYPE UpdateProgress(UINT, UINT) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE UpdateProgress(UINT all, UINT done) override { if (GetTickCount64() - told > 60) { told = GetTickCount64(); PostMessageW(g_wnd, M_PROGRESS, all ? WPARAM(done * 1000.0 / all) : 0, kind); } return S_OK; }
     HRESULT STDMETHODCALLTYPE ResetTimer() override { return S_OK; }
     HRESULT STDMETHODCALLTYPE PauseTimer() override { return S_OK; }
     HRESULT STDMETHODCALLTYPE ResumeTimer() override { return S_OK; }
@@ -314,7 +334,7 @@ static bool Perform(Op& op, OpDone& r) {
     DWORD fl = FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR;
     if (op.kind == Op::Delete) fl = op.forever ? FOF_NOCONFIRMATION : FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING;      // still warns when something is too big for the Recycle Bin
     if (op.kind == Op::NewFolder || op.kind == Op::NewFile || (op.kind == Op::Copy && !op.src.empty() && !lstrcmpiW(Parent(op.src[0]).c_str(), op.to.c_str()))) fl |= FOF_RENAMEONCOLLISION;
-    f->SetOperationFlags(fl); f->SetOwnerWindow(g_wnd); f->Advise(&sink, &cookie);
+    sink.kind = op.kind; f->SetOperationFlags(fl); f->SetOwnerWindow(g_wnd); f->Advise(&sink, &cookie);
     if (op.kind == Op::Copy || op.kind == Op::Move || op.kind == Op::NewFolder || op.kind == Op::NewFile) { to = item(op.to); if (!to) return false; }
     int n = 0;
     if (op.kind == Op::NewFolder) n += SUCCEEDED(f->NewItem(to.Get(), FILE_ATTRIBUTE_DIRECTORY, op.name.c_str(), nullptr, nullptr));
@@ -343,14 +363,22 @@ static HGLOBAL Files(const std::vector<wstring>& p) {
     GlobalUnlock(g); return g;
 }
 static UINT EffectFormat() { static UINT f = RegisterClipboardFormatW(L"Preferred DropEffect"); return f; }
+template <class T> static ComPtr<T> FromItems(const std::vector<wstring>& p, REFGUID handler, REFIID iid);
 void ToClipboard(const std::vector<wstring>& p, bool cut) {
+    if (!p.empty() && Special(Parent(p[0]))) { if (auto d = FromItems<IDataObject>(p, BHID_DataObject, IID_IDataObject)) OleSetClipboard(d.Get()); return; }
     if (p.empty() || !OpenClipboard(g_wnd)) return;
     EmptyClipboard(); SetClipboardData(CF_HDROP, Files(p)); HGLOBAL e = GlobalAlloc(GMEM_MOVEABLE, 4); *(DWORD*)GlobalLock(e) = cut ? DROPEFFECT_MOVE : DROPEFFECT_COPY | DROPEFFECT_LINK; GlobalUnlock(e); SetClipboardData(EffectFormat(), e); CloseClipboard();
 }
-bool ClipboardHasFiles() { return IsClipboardFormatAvailable(CF_HDROP); }
+static UINT ItemsFormat() { static UINT f = RegisterClipboardFormatW(CFSTR_SHELLIDLIST); return f; }
+bool ClipboardHasFiles() { return IsClipboardFormatAvailable(CF_HDROP) || IsClipboardFormatAvailable(ItemsFormat()); }
 static std::vector<wstring> Unpack(HDROP h) { std::vector<wstring> v; UINT n = DragQueryFileW(h, ~0u, nullptr, 0); for (UINT i = 0; i < n; i++) { wstring s(DragQueryFileW(h, i, nullptr, 0) + 1, 0); DragQueryFileW(h, i, s.data(), (UINT)s.size()); s.pop_back(); v.push_back(s); } return v; }
 bool FromClipboard(std::vector<wstring>& p, bool& cut) {
-    cut = false; if (!ClipboardHasFiles() || !OpenClipboard(g_wnd)) return false;
+    cut = false; if (!ClipboardHasFiles()) return false;
+    if (!IsClipboardFormatAvailable(CF_HDROP)) {      // from a phone or an archive: no paths, but Windows can name them
+        ComPtr<IDataObject> d; ComPtr<IShellItemArray> a; DWORD n = 0; if (FAILED(OleGetClipboard(d.GetAddressOf())) || FAILED(SHCreateShellItemArrayFromDataObject(d.Get(), IID_IShellItemArray, (void**)a.GetAddressOf())) || FAILED(a->GetCount(&n))) return false;
+        for (DWORD i = 0; i < n; i++) { ComPtr<IShellItem> x; PWSTR s = nullptr; if (SUCCEEDED(a->GetItemAt(i, x.GetAddressOf())) && SUCCEEDED(x->GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING, &s)) && s) p.push_back(s); CoTaskMemFree(s); } return !p.empty();
+    }
+    if (!OpenClipboard(g_wnd)) return false;
     if (HANDLE h = GetClipboardData(CF_HDROP)) p = Unpack((HDROP)h);
     if (HANDLE e = GetClipboardData(EffectFormat())) if (auto* d = (DWORD*)GlobalLock(e)) { cut = *d & DROPEFFECT_MOVE; GlobalUnlock(e); }
     CloseClipboard(); return !p.empty();
@@ -388,6 +416,7 @@ wstring FreeName(const wstring& dir, const wstring& stem, const wstring& ext) { 
 
 // ---------- shell ----------
 bool OpenPath(const wstring& p, const wstring& dir, const wchar_t* verb) {
+    if (!verb && dir.empty() && Special(Parent(p)) && !IsBin(Parent(p))) return RunVerb({p}, nullptr);      // Windows fetches it from the phone or out of the archive first
     SHELLEXECUTEINFOW e{sizeof e}; e.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_LOG_USAGE; e.hwnd = g_wnd; e.lpVerb = verb; e.lpFile = p.c_str(); wstring d = dir.empty() ? Parent(p) : dir; e.lpDirectory = d.empty() ? nullptr : d.c_str(); e.nShow = SW_SHOWNORMAL;
     return ShellExecuteExW(&e) || GetLastError() == ERROR_CANCELLED;
 }
@@ -464,7 +493,7 @@ struct DropIn : IDropTarget {
         to = DropFolderAt({pt.x, pt.y}); if (to.empty()) return DROPEFFECT_NONE;
         if (files.empty()) return ok & DROPEFFECT_COPY ? DROPEFFECT_COPY : ok;
         for (auto& f : files) { if (!lstrcmpiW(f.c_str(), to.c_str())) return DROPEFFECT_NONE; wstring in = f + L"\\"; if (to.size() >= in.size() && !_wcsnicmp(to.c_str(), in.c_str(), in.size())) return DROPEFFECT_NONE; }   // a folder can't go inside itself
-        bool same = !lstrcmpiW(Parent(files[0]).c_str(), to.c_str()), ctrl = keys & MK_CONTROL, shift = keys & MK_SHIFT;
+        bool same = !lstrcmpiW(Parent(files[0]).c_str(), to.c_str()), ctrl = keys & MK_CONTROL, shift = keys & MK_SHIFT; if ((keys & 0x20 || (ctrl && shift)) && ok & DROPEFFECT_LINK) return DROPEFFECT_LINK; if (IsBin(to)) return DROPEFFECT_MOVE;
         if (same && !ctrl) return DROPEFFECT_NONE;
         bool disk = files[0].size() > 1 && to.size() > 1 && towupper(files[0][0]) == towupper(to[0]) && files[0][1] == to[1];
         DWORD e = ctrl ? DROPEFFECT_COPY : shift || disk ? DROPEFFECT_MOVE : DROPEFFECT_COPY; return e & ok ? e : ok & DROPEFFECT_COPY;
@@ -475,7 +504,9 @@ struct DropIn : IDropTarget {
     HRESULT STDMETHODCALLTYPE Drop_(IDataObject* d, DWORD k, POINTL pt, DWORD* e) {
         wstring to; DWORD ok = *e; *e = Choose(k, pt, ok, to); POINT p{pt.x, pt.y}; if (help) help->Drop(d, &p, *e);
         if (*e && !to.empty()) {
-            if (!files.empty()) { RunOp({*e == DROPEFFECT_MOVE ? Op::Move : Op::Copy, files, to}); if (*e == DROPEFFECT_MOVE) *e = DROPEFFECT_NONE; }        // we move them ourselves: the other side must not delete anything
+            if (!files.empty() && IsBin(to)) { RunOp({Op::Delete, files}); *e = DROPEFFECT_NONE; }
+            else if (!files.empty() && *e == DROPEFFECT_LINK) { std::vector<wstring> made; for (auto& f : files) { wstring m; if (Shortcut(f, to, m)) made.push_back(m); } DropMade(made); }
+            else if (!files.empty()) { RunOp({*e == DROPEFFECT_MOVE ? Op::Move : Op::Copy, files, to}); if (*e == DROPEFFECT_MOVE) *e = DROPEFFECT_NONE; }        // we move them ourselves: the other side must not delete anything
             else {      // a picture from a browser, an attachment, a file out of a zip: Windows knows how to save those
                 ComPtr<IShellItem> i; ComPtr<IDropTarget> t; DWORD x = ok;
                 if (SUCCEEDED(SHCreateItemFromParsingName(to.c_str(), nullptr, IID_IShellItem, (void**)i.GetAddressOf())) && SUCCEEDED(i->BindToHandler(nullptr, BHID_SFUIObject, IID_IDropTarget, (void**)t.GetAddressOf())) && SUCCEEDED(t->DragEnter(d, k, pt, &x))) { x = ok; t->DragOver(k, pt, &x); x = ok; t->Drop(d, k, pt, &x); *e = x; }
