@@ -22,6 +22,7 @@ wstring Parent(const wstring& p);       // "" above a drive or share
 wstring Leaf(const wstring& p);
 wstring Ext(const wstring& name);       // lower case with the dot, "" for none
 bool IsDir(const wstring& p);
+wstring RealProgram(const wstring& name);
 inline const wchar_t* CLASSES = L"Software\\Classes";
 bool InExplorer(const wstring& base = CLASSES), IsDefault(const wstring& base = CLASSES);
 void SetInExplorer(bool on, const wstring& base = CLASSES), SetDefault(bool on, const wstring& base = CLASSES), MendExplorer(const wstring& base = CLASSES);

@@ -328,8 +328,8 @@ static void Undo() {
     else { Op r{Op::Delete}; for (auto& m : made) r.src.push_back(m.second); r.undo = true; RunOp(r); }
 }
 static void Redo() { if (g_redo.empty()) { Toast(L"Nothing to redo."); return; } Op o = g_redo.back(); g_redo.pop_back(); o.undo = false; o.redo = true; RunOp(o); }
-static void Explorer(const wstring& d) { LetExplorerThrough(); ShellExecuteW(g_wnd, nullptr, L"explorer.exe", d.empty() ? L"shell:MyComputerFolder" : d.back() == L'\\' ? d.c_str() : (L"\"" + d + L"\"").c_str(), nullptr, SW_SHOWNORMAL); }
-static void Terminal(const wstring& d) { if ((INT_PTR)ShellExecuteW(g_wnd, nullptr, L"wt.exe", (L"-d \"" + d + (d.back() == L'\\' ? L"\\" : L"") + L"\"").c_str(), nullptr, SW_SHOWNORMAL) <= 32) ShellExecuteW(g_wnd, nullptr, L"powershell.exe", nullptr, d.c_str(), SW_SHOWNORMAL); }
+static void Explorer(const wstring& d) { LetExplorerThrough(); ShellExecuteW(g_wnd, nullptr, RealProgram(L"explorer").c_str(), d.empty() ? L"shell:MyComputerFolder" : d.back() == L'\\' ? d.c_str() : (L"\"" + d + L"\"").c_str(), nullptr, SW_SHOWNORMAL); }
+static void Terminal(const wstring& d) { wstring t = RealProgram(L"wt"); if (t == L"wt" || (INT_PTR)ShellExecuteW(g_wnd, nullptr, t.c_str(), L"-d .", d.c_str(), SW_SHOWNORMAL) <= 32) ShellExecuteW(g_wnd, nullptr, RealProgram(L"powershell").c_str(), nullptr, d.c_str(), SW_SHOWNORMAL); }      // the folder isn't put in the command: Terminal reads a ; in its name as the start of another one
 static bool Pinned(const wstring& p) { for (auto& x : g_pins) if (!lstrcmpiW(x.c_str(), p.c_str())) return true; return false; }
 static void SavePins() { P.pins.clear(); for (auto& x : g_pins) P.pins += x + L"|"; if (P.pins.empty()) P.pins = L"|"; SavePrefs(); }
 static void Pin(const wstring& p) { if (Pinned(p)) std::erase_if(g_pins, [&](auto& x) { return !lstrcmpiW(x.c_str(), p.c_str()); }); else g_pins.push_back(p); SavePins(); Redraw(); }
@@ -449,7 +449,7 @@ static void CloseField(bool commit) {
         if (s.empty()) Navigate(L""); else if (s.size() > 6 && !_wcsnicmp(s.c_str(), L"shell:", 6)) { wstring to = ShellTarget(s); if (to.empty()) Toast(L"Windows doesn't know " + s, true); else Navigate(to); }
         else if (word && !in.empty() && !Special(cur) && IsDir(in)) Navigate(in); else if (!Same(s, L"network") && s.starts_with(L"\\\\") && Special(s)) { KnowPlace(s, s.substr(2), NETWORK); Navigate(s); }
         else if (word && s.find(L'\\') == wstring::npos) {      // like in File Explorer: "cmd", "notepad" and so on start right here
-            auto sp = s.find(L' '); wstring exe = s.substr(0, sp), rest = sp == s.npos ? L"" : s.substr(sp + 1); if ((INT_PTR)ShellExecuteW(g_wnd, nullptr, exe.c_str(), rest.empty() ? nullptr : rest.c_str(), cur.empty() || Special(cur) ? nullptr : cur.c_str(), SW_SHOWNORMAL) <= 32) Toast(L"There's no folder or program called " + s, true); }
+            auto sp = s.find(L' '); wstring exe = s.substr(0, sp), rest = sp == s.npos ? L"" : s.substr(sp + 1); exe = RealProgram(exe); if ((INT_PTR)ShellExecuteW(g_wnd, nullptr, exe.c_str(), rest.empty() ? nullptr : rest.c_str(), cur.empty() || Special(cur) ? nullptr : cur.c_str(), SW_SHOWNORMAL) <= 32) Toast(L"There's no folder or program called " + s, true); }
         else if (IsDir(s)) Navigate(s); else if (Exists(s)) { Navigate(Parent(s)); C().want = Leaf(s); }
         else if (EditText().find(L":") > 1 && EditText().find(L":") != wstring::npos) { wstring u = EditText(); Later([u] { if (!OpenPath(u, L"C:\\")) Toast(L"Windows couldn't open that.", true); }); }
         else Toast(L"There's nothing at " + s, true);
@@ -1265,9 +1265,18 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, m, w, l);
 }
 
+// Windows looks for a program's DLLs in the program's own folder first, and that folder may well be Downloads, where anything can land.
+// This asks for the ones in System32 only. (Visual Studio has a linker switch for it, see CMakeLists.txt.)
+#ifdef __MINGW32__
+struct alignas(8) LoadConfig { DWORD size; BYTE zero[74]; WORD dependentLoadFlags; BYTE rest[68]; };      // IMAGE_LOAD_CONFIG_DIRECTORY64; older MinGW headers don't name the field
+static_assert(offsetof(LoadConfig, dependentLoadFlags) == 78);
+extern "C" { __attribute__((used)) extern constexpr LoadConfig _load_config_used{148, {}, LOAD_LIBRARY_SEARCH_SYSTEM32, {}}; }
+#endif
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR args, int show) {
     OleInitialize(nullptr); (void)args; int n = 0; LPWSTR* av = CommandLineToArgvW(GetCommandLineW(), &n); wstring given = n > 1 ? av[1] : L"", second = n > 2 ? av[2] : L""; if (given == L"--share") { std::vector<wstring> f; for (int i = 3; i < n; i++) f.push_back(av[i]); TerminateProcess(GetCurrentProcess(), ShareRun((HWND)(UINT_PTR)_wcstoui64(second.c_str(), nullptr, 10), f)); } LocalFree(av);
     if (given == L"--catch") return CatchRun(); bool own = given == L"--new"; if (own) given = second.empty() ? L"" : second;
+    if (!given.empty() && !given.starts_with(L"--") && !given.starts_with(L"::") && given.find(L':') == wstring::npos && !given.starts_with(L"\\\\")) { wchar_t f[2048]; if (DWORD k = GetFullPathNameW(given.c_str(), 2048, f, nullptr); k && k < 2048 && Exists(f)) given = f; }
+    if (given != L"--selftest") if (PWSTR home = nullptr; SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Profile, 0, nullptr, &home))) { SetCurrentDirectoryW(home); CoTaskMemFree(home); }      // not the folder it was started in: that can be anyone's
     if (given == L"--selftest") { g_ui = 96; ExitProcess(SelfTest(second.empty() ? L"selftest.txt" : second)); }
     if (HMODULE ux = LoadLibraryExW(L"uxtheme.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)) if (auto f = (int(WINAPI*)(int))(void*)GetProcAddress(ux, MAKEINTRESOURCEA(135))) f(1);      // dark Windows menus
     LoadPrefs();

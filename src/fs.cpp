@@ -424,6 +424,15 @@ wstring LongPath(const wstring& p) { return Long(p); }
 wstring FreeName(const wstring& dir, const wstring& stem, const wstring& ext) { wstring p = Join(dir, stem + ext); for (int i = 2; Exists(p); i++) p = Join(dir, stem + F(L" (%d)", i) + ext); return p; }
 
 // ---------- shell ----------
+// The program that really belongs to a bare name like "cmd". Windows by itself would first take a file with that name out of the folder it starts in.
+wstring RealProgram(const wstring& name) {
+    if (name.empty() || name.find_first_of(L"\\/:") != wstring::npos) return name; wchar_t b[2048]; std::vector<wstring> dirs; wstring dot = name.find(L'.') == wstring::npos ? L".exe" : L"";
+    auto there = [](const wstring& p) { WIN32_FIND_DATAW d; HANDLE h = FindFirstFileW(p.c_str(), &d); if (h == INVALID_HANDLE_VALUE) return false; FindClose(h); return !(d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY); }; if (name.find_first_of(L"*?") != wstring::npos) return name;
+    if (GetSystemDirectoryW(b, 2048)) for (const wchar_t* s : {L"\\", L"\\WindowsPowerShell\\v1.0\\"}) dirs.push_back(wstring(b) + s); if (GetWindowsDirectoryW(b, 2048)) dirs.push_back(wstring(b) + L"\\"); if (PWSTR l = nullptr; SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &l))) { dirs.push_back(wstring(l) + L"\\Microsoft\\WindowsApps\\"); CoTaskMemFree(l); }
+    for (auto& d : dirs) if (there(d + name + dot)) return d + name + dot;
+    for (HKEY root : {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER}) { DWORD n = sizeof b; if (!RegGetValueW(root, (L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\" + name + dot).c_str(), nullptr, RRF_RT_REG_SZ, nullptr, b, &n)) { wstring p = b; std::erase(p, L'"'); if (there(p)) return p; } }
+    if (DWORD n = GetEnvironmentVariableW(L"PATH", nullptr, 0)) { wstring path(n, 0); path.resize(GetEnvironmentVariableW(L"PATH", path.data(), n)); if (DWORD k = SearchPathW(path.c_str(), name.c_str(), L".exe", 2048, b, nullptr); k && k < 2048 && b[1] == L':') return b; } return name;
+}
 bool OpenPath(const wstring& p, const wstring& dir, const wchar_t* verb) {
     if (!verb && dir.empty() && Special(Parent(p)) && !IsBin(Parent(p))) return RunVerb({p}, nullptr);      // Windows fetches it from the phone or out of the archive first
     SHELLEXECUTEINFOW e{sizeof e}; e.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_LOG_USAGE; e.hwnd = g_wnd; e.lpVerb = verb; e.lpFile = p.c_str(); wstring d = dir.empty() ? Parent(p) : dir; e.lpDirectory = d.empty() ? nullptr : d.c_str(); e.nShow = SW_SHOWNORMAL;

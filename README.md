@@ -120,9 +120,16 @@ The full list is in Settings > Shortcuts.
 - Shelf never connects to the internet and collects nothing. Settings are stored in `HKEY_CURRENT_USER\Software\Shelf`.
 - `Test Shelf.cmd` checks the parts that touch your files, inside its own temporary folder.
 
+## Safety
+
+- No account, no ads, no tracking. Shelf never goes online by itself.
+- It runs without administrator rights and only changes your own Windows account.
+- Files unpacked from a downloaded archive stay marked as "from the internet", so Windows still warns about them. An archive can't write outside its own folder.
+- It only loads Windows' own DLLs, never one that lies next to it in the same folder.
+
 ## Build it yourself
 
-You need CMake and MinGW-w64 (GCC 13 or newer):
+You need CMake, Python 3 and MinGW-w64 (GCC 13 or newer):
 
 ```
 cmake -S src -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release

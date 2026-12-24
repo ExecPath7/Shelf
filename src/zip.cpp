@@ -64,20 +64,26 @@ static wstring Safe(const wstring& n) {
         for (auto& c : s) if (c < 32 || wcschr(L"<>:\"|?*", c)) c = L'_';
         while (!s.empty() && (s.back() == L'.' || s.back() == L' ')) s.pop_back();
         if (s.empty()) continue;       // also drops . and ..
-        wstring b = s.substr(0, s.find(L'.')); CharUpperBuffW(b.data(), (DWORD)b.size()); static const std::set<wstring> dev{L"CON", L"PRN", L"AUX", L"NUL"};
+        wstring b = s.substr(0, s.find(L'.')); CharUpperBuffW(b.data(), (DWORD)b.size()); static const std::set<wstring> dev{L"CON", L"PRN", L"AUX", L"NUL", L"CONIN$", L"CONOUT$"};
         if (dev.count(b) || (b.size() == 4 && (b.starts_with(L"COM") || b.starts_with(L"LPT")) && iswdigit(b[3]))) s = L"_" + s;
         out += (out.empty() ? L"" : L"\\") + s;
     }
     return out;
 }
 static void MakeDirs(const wstring& root, const wstring& rel) { for (size_t i = rel.find(L'\\'); ; i = rel.find(L'\\', i + 1)) { CreateDirectoryW(LongPath(Join(root, rel.substr(0, i))).c_str(), nullptr); if (i == rel.npos) return; } }
+static std::string Zone(const wstring& p) { File m(p + L":Zone.Identifier", false); char b[1024]; return m.ok() ? std::string(b, File::Read(&m, 0, b, sizeof b)) : ""; }       // a file from the internet stays marked as one
+static void Mark(const wstring& p, const std::string& zone) { File m(p + L":Zone.Identifier", true); if (m.ok()) File::Write(&m, 0, zone.data(), zone.size()); }
+static void MarkAll(const wstring& dir, const std::string& zone, int deep = 0) {
+    WIN32_FIND_DATAW d; HANDLE h = FindFirstFileW(LongPath(Join(dir, L"*")).c_str(), &d); if (h == INVALID_HANDLE_VALUE) return;
+    do { wstring n = d.cFileName; if (n == L"." || n == L".." || d.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue; if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { if (deep < 200) MarkAll(Join(dir, n), zone, deep + 1); } else Mark(Join(dir, n), zone); } while (FindNextFileW(h, &d)); FindClose(h);
+}
 static bool OpenZip(const wstring& p, const wstring& to, wstring& err) {       // false: not a kind of ZIP this reads
     File f(p, false); LARGE_INTEGER sz; if (!f.ok() || !GetFileSizeEx(f.h, &sz)) { err = L"This file can't be read. Another app may be using it."; return true; }
     mz_zip_archive z{}; z.m_pRead = File::Read; z.m_pIO_opaque = &f; if (!mz_zip_reader_init(&z, sz.QuadPart, 0)) return false;
     std::shared_ptr<void> end(nullptr, [&](void*) { mz_zip_reader_end(&z); }); mz_uint n = mz_zip_reader_get_num_files(&z); int bad = 0;
     auto st = std::make_unique<mz_zip_archive_file_stat>();
     for (mz_uint i = 0; i < n; i++) { if (!mz_zip_reader_file_stat(&z, i, st.get())) return false; if (st->m_is_encrypted) { err = L"This ZIP file has a password. Shelf can't open those yet."; return true; } if (!st->m_is_supported) return false; }
-    std::string zone; { File m(p + L":Zone.Identifier", false); char b[1024]; if (m.ok()) zone.assign(b, File::Read(&m, 0, b, sizeof b)); }       // a file from the internet stays marked as one
+    std::string zone = Zone(p);
     for (mz_uint i = 0; i < n; i++) {
         mz_zip_reader_file_stat(&z, i, st.get()); std::string raw(mz_zip_reader_get_filename(&z, i, nullptr, 0), 0); mz_zip_reader_get_filename(&z, i, raw.data(), (mz_uint)raw.size()); while (!raw.empty() && !raw.back()) raw.pop_back();
         wstring rel = Safe(Wide(raw, st->m_bit_flag & 0x800 ? CP_UTF8 : CP_OEMCP)); if (rel.empty()) continue;
@@ -87,7 +93,7 @@ static bool OpenZip(const wstring& p, const wstring& to, wstring& err) {       /
         bool ok = mz_zip_reader_extract_to_callback(&z, i, File::Write, &o, 0); bool full = o.bad;
         if (ok && st->m_time > 0) { uint64_t t = uint64_t(st->m_time) * 10000000 + 116444736000000000ull; FILETIME ft{DWORD(t), DWORD(t >> 32)}; SetFileTime(o.h, nullptr, nullptr, &ft); }
         o.Close(); if (!ok) { DeleteFileW(LongPath(path).c_str()); bad++; if (full) { err = L"The files couldn't be saved. The drive may be full."; return true; } continue; }
-        if (!zone.empty()) { File m(path + L":Zone.Identifier", true); if (m.ok()) File::Write(&m, 0, zone.data(), zone.size()); }
+        if (!zone.empty()) Mark(path, zone);
     }
     if (bad) err = L"Some files in the archive are damaged and couldn't be unpacked."; return true;
 }
@@ -97,7 +103,7 @@ void UnzipAsync(const wstring& p) {
         wstring dir = Parent(p), n = Leaf(p), stem = n.substr(0, n.size() - Ext(n).size()); if (Ext(stem) == L".tar") stem = stem.substr(0, stem.size() - 4); wstring to = FreeName(dir, stem, L"");
         if (!CreateDirectoryW(LongPath(to).c_str(), nullptr)) { Tell(to, L"Shelf can't make a folder here.", true); return; }
         wstring e; bool done = Ext(n) == L".zip" && OpenZip(p, to, e);
-        if (!done && RunTar(p, to)) e = L"Some files in the archive couldn't be unpacked.";
+        if (!done) { if (RunTar(p, to)) e = L"Some files in the archive couldn't be unpacked."; if (auto zone = Zone(p); !zone.empty()) MarkAll(to, zone); }
         if (RemoveDirectoryW(LongPath(to).c_str()) && (e.empty() || !done)) e = L"Windows couldn't open this archive. It may be damaged, empty or have a password.";      // only succeeds when nothing came out
         Tell(to, e, true);
     }).detach();
