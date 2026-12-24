@@ -8,7 +8,7 @@ It can keep itself up to date: Settings > General > New versions.
 
 Press Ctrl+K to go anywhere, Space for quick look, Ctrl+\ for two folders side by side.
 To use it instead of File Explorer: Settings > General > "Open folders with Shelf" and
-"Catch File Explorer windows too". Turn both off before you delete, move or update Shelf.
+"Catch File Explorer windows too". Turn both off before you delete or move Shelf.
 
 For instant search of your whole PC, also install Everything (free) from voidtools.com.
 

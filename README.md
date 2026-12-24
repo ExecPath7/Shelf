@@ -95,7 +95,7 @@ In **Settings > General**:
 - **Open folders with Shelf** covers folders, drives and <kbd>Win</kbd>+<kbd>E</kbd>. "Show in folder" in browsers and other programs opens Shelf too, with the file selected.
 - **Catch File Explorer windows too** is for programs that start File Explorer themselves. A small helper opens the folder in Shelf instead.
 
-Both only change your own Windows account, and turning them off puts everything back. Turn them off before you delete, move or update Shelf. The taskbar, the desktop and the Open and Save windows still belong to Windows, and the real File Explorer is always one click away with **Open in Windows Explorer**.
+Both only change your own Windows account, and turning them off puts everything back. Turn them off before you delete or move Shelf. The taskbar, the desktop and the Open and Save windows still belong to Windows, and the real File Explorer is always one click away with **Open in Windows Explorer**.
 
 ## Keyboard shortcuts
 
