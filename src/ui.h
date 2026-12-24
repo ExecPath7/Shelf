@@ -27,11 +27,12 @@ struct Prefs {
     DWORD ver = 0, density = 1, corners = 0, icons = 0, group = 0, side = 1, oneClick = 0, exactDates = 0, bars = 1, newTab = 0, colType = 1, colDate = 1, peek = 1;
     DWORD homeHello = 1, homeDrives = 1, homePins = 1, homeRecent = 1, homeOften = 1, split = 0, share = 50, play = 1, sideDrives = 1, sideBin = 1;
     DWORD tools = 1, checks = 0, blankUp = 1, reuse = 1, sideNet = 0, sideGallery = 1, colMade = 0, wDate = 128, wType = 130, wSize = 108, wMade = 128, sugg = 1;
+    DWORD update = 3;           // 0 never, 1 tell me, 2 by itself, 3 not asked yet
     wstring font = L"Inter", image, tabs, pins, visits, tree;
 };
 extern Prefs P;
 void LoadPrefs();
-void SavePrefs();
+void SavePrefs(); DWORD PrefNow(const wchar_t* n, DWORD v);
 
 // ---------- theme, worked out from background + text + accent like EarShape EQ and Pulse ----------
 struct Palette { UINT32 bg, panel, hi, line, text, muted, faint, sel, hot, acc, onAcc, green; bool light; float panelAlpha; };

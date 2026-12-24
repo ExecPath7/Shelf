@@ -117,12 +117,22 @@ The full list is in Settings > Shortcuts.
 
 - Phones and cameras are new and not well tested yet. The phone has to be unlocked and set to share files.
 - ZIP files with a password aren't supported.
-- Shelf never connects to the internet and collects nothing. Settings are stored in `HKEY_CURRENT_USER\Software\Shelf`.
+- Shelf collects nothing. It only goes online to look for a new version, and only if you said yes to that. Settings are stored in `HKEY_CURRENT_USER\Software\Shelf`.
 - `Test Shelf.cmd` checks the parts that touch your files, inside its own temporary folder.
+
+## Updates
+
+Shelf can keep itself up to date. It asks once whether you want that, and **Settings > General > New versions** changes it any time:
+
+- **By itself**: once a day Shelf looks at the newest release here on GitHub and installs it. The new version opens the next time.
+- **Tell me**: it only says that there is one, and you press Update.
+- **Off**: it only looks when you press "Check now".
+
+Every release is signed. The key for that isn't on GitHub, so Shelf refuses a download that didn't come from its maker, even if somebody got into this GitHub account. The signature is `Shelf.sig` in the ZIP, and [src/update.cpp](src/update.cpp) is the whole updater.
 
 ## Safety
 
-- No account, no ads, no tracking. Shelf never goes online by itself.
+- No account, no ads, no tracking. The only thing Shelf asks the internet is "which release is the newest?".
 - It runs without administrator rights and only changes your own Windows account.
 - Files unpacked from a downloaded archive stay marked as "from the internet", so Windows still warns about them. An archive can't write outside its own folder.
 - It only loads Windows' own DLLs, never one that lies next to it in the same folder.

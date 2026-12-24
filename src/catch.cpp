@@ -52,7 +52,7 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 }
 int CatchRun() {
     if (HWND w = FindWindowW(CATCHER, nullptr)) { (void)w; return 0; } CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    WNDCLASSW c{}; c.lpfnWndProc = Proc; c.lpszClassName = CATCHER; RegisterClassW(&c); g_me = CreateWindowW(CATCHER, L"Shelf", 0, 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr);
+    WNDCLASSW c{}; c.lpfnWndProc = Proc; c.lpszClassName = CATCHER; RegisterClassW(&c); g_me = CreateWindowW(CATCHER, VERSION, 0, 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr);
     HWINEVENTHOOK a = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, nullptr, Seen, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS); if (!g_me || !a) return 1;
     SetProcessWorkingSetSize(GetCurrentProcess(), SIZE_T(-1), SIZE_T(-1)); MSG m; while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); } UnhookWinEvent(a); return 0;
 }
@@ -62,5 +62,5 @@ void SetCatching(bool on) {
     if (!on) { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, RUNNAME); return; }
     wchar_t me[1024]; GetModuleFileNameW(nullptr, me, 1024); wstring s = L"\"" + wstring(me) + L"\" --catch"; RegSetKeyValueW(HKEY_CURRENT_USER, RUN, RUNNAME, REG_SZ, s.c_str(), DWORD((s.size() + 1) * 2)); ShellExecuteW(nullptr, nullptr, me, L"--catch", nullptr, SW_HIDE);
 }
-void MendCatching() { wchar_t b[1100]; DWORD n = sizeof b; if (RegGetValueW(HKEY_CURRENT_USER, RUN, RUNNAME, RRF_RT_REG_SZ, nullptr, b, &n)) return; wchar_t me[1024]; GetModuleFileNameW(nullptr, me, 1024); if (wstring(b) != L"\"" + wstring(me) + L"\" --catch" || !FindWindowW(CATCHER, nullptr)) SetCatching(true); }
+void MendCatching() { wchar_t b[1100]; DWORD n = sizeof b; if (RegGetValueW(HKEY_CURRENT_USER, RUN, RUNNAME, RRF_RT_REG_SZ, nullptr, b, &n)) return; wchar_t me[1024]; GetModuleFileNameW(nullptr, me, 1024); if (wstring(b) != L"\"" + wstring(me) + L"\" --catch" || !FindWindowW(CATCHER, VERSION)) SetCatching(true); }      // after an update the old one is still running: it makes room
 void LetExplorerThrough() { if (HWND w = FindWindowW(CATCHER, nullptr)) SendMessageTimeoutW(w, WM_APP, 0, 0, SMTO_ABORTIFHUNG, 300, nullptr); }

@@ -2,6 +2,9 @@ Shelf 0.6 - a fast file explorer for Windows 10 and 11.
 
 Shelf.exe        Open this. Nothing to install.
 Test Shelf.cmd   Optional. Checks the parts that touch files, inside its own temporary folder.
+Shelf.sig        The signature. The updater uses it to be sure a new version is real.
+
+It can keep itself up to date: Settings > General > New versions.
 
 Press Ctrl+K to go anywhere, Space for quick look, Ctrl+\ for two folders side by side.
 To use it instead of File Explorer: Settings > General > "Open folders with Shelf" and

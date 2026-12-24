@@ -1,4 +1,5 @@
 #include "app.h"
+#include "update.h"
 #include <commdlg.h>
 #include <shellapi.h>
 #include <cmath>
@@ -179,8 +180,14 @@ void MendExplorer(const wstring& base) {
     if (!ReadS(base + FOLDERS[0] + L"\\Shelf\\command", nullptr, v) || v.size() < 3 || v[0] != L'"') return; auto q = v.find(L'"', 1); if (q == v.npos || Exists(v.substr(1, q - 1))) return;
     if (IsDefault(base)) SetDefault(true, base); else SetInExplorer(true, base);
 }
+static void Updates() {
+    CardOf([] {
+        Row(APP L" " VERSION, UpdateLine(), [](float r, float cy) { float bw = TextW(UpdateButton(), f12) + 24; Btn(r - bw, cy, UpdateButton(), [] { Later(UpdatePress); }); return bw; }, true);
+        Row(L"New versions", L"\x201C" L"By itself\x201D looks on GitHub once a day and installs what is new. Only versions signed by the maker of " APP L" are accepted.", [](float r, float cy) { return Seg(r, cy, {L"Off", L"Tell me", L"By itself"}, P.update > 2 ? 0 : (int)P.update, L"update", [](int i) { P.update = i; SavePrefs(); if (i && !UpdateWaits()) CheckForUpdate(i == 2, true); Redraw(); }); });
+    });
+}
 static void General() {
-    Head(L"General");
+    Head(L"General"); static bool news; static ULONGLONG seen; if (GetTickCount64() - seen > 700) news = UpdateWaits(); seen = GetTickCount64(); if (news) Updates();       // on top when there is something new, but it never jumps while you look
     CardOf([] {
         Row(L"When Shelf opens", L"", [](float r, float cy) { return Seg(r, cy, {L"Home", L"My last tabs"}, P.start, L"start", [](int i) { P.start = i; SavePrefs(); Redraw(); }); }, true);
         static int menu, def; menu = InExplorer(); def = IsDefault();
@@ -197,7 +204,7 @@ static void General() {
         Row(L"Animations", L"Smooth movement for scrolling, hovering and panels.", [](float r, float cy) { return Switch(r, cy, P.anim, L"anim", [] { P.anim = !P.anim; SavePrefs(); Redraw(); }); }, true);
         Row(L"Draw with the graphics card", L"Smoothest, and what most apps do. Off draws with the processor instead and uses less memory.", [](float r, float cy) { return Switch(r, cy, P.gpuDraw, L"gpudraw", [] { P.gpuDraw = !P.gpuDraw; SavePrefs(); Later([] { DropTarget(); Redraw(); }); }); });
     });
-    Text(L"Shelf " VERSION, R(X + 4, Y, WD, 20), f11, T.faint); Y += 24;
+    if (!news) Updates();
 }
 static void FilesPage() {
     Head(L"Files");

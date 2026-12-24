@@ -1,4 +1,5 @@
 #include "app.h"
+#include "update.h"
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <dbt.h>
@@ -77,7 +78,7 @@ static void Load(Tab& t, bool keep = false); static void Navigate(const wstring&
 // ---------- toast, dialog, menu ----------
 static wstring g_toast; static bool g_toastBad; static ULONGLONG g_toastUntil; static const wchar_t* g_toastAct; static std::function<void()> g_toastDo;
 void Toast(wstring t, bool bad, const wchar_t* a, std::function<void()> f) { g_toast = std::move(t); g_toastBad = bad; g_toastAct = a; g_toastDo = std::move(f); g_toastUntil = GetTickCount64() + 6000; SetTimer(g_wnd, 2, 6050, nullptr); Redraw(); }
-struct Ask { wstring title, text; const wchar_t* yes; bool danger; std::function<void()> act; };
+struct Ask { wstring title, text; const wchar_t* yes; bool danger; std::function<void()> act, no; const wchar_t* noText = L"Cancel"; };
 static std::unique_ptr<Ask> g_ask;
 static ULONGLONG g_askAt;
 static void Question(wstring title, wstring text, const wchar_t* yes, bool danger, std::function<void()> f) { g_askAt = GetTickCount64(); g_ask.reset(new Ask{std::move(title), std::move(text), yes, danger, std::move(f)}); Restart(L"ask", 0); Redraw(); }
@@ -559,7 +560,7 @@ static void DrawTitle(float w) {
 static void DrawTools(float w) {
     Tab& t = C(); float y = 50, x = PAD; Tool(L"\xE700", R(x, y, 32, 32), L"side", [] { P.side = !P.side; SavePrefs(); Redraw(); }); x += 34;
     Tool(L"\xE72B", R(x, y, 32, 32), L"back", GoBack, !t.back.empty() || t.searching()); Tool(L"\xE72A", R(x + 34, y, 32, 32), L"fwd", GoForward, !t.fwd.empty()); Tool(L"\xE74A", R(x + 68, y, 32, 32), L"up", GoUp, !t.path.empty() || t.searching()); Tool(L"\xE72C", R(x + 102, y, 32, 32), L"reload", [] { Load(C(), true); });
-    Tool(L"\xE713", R(w - PAD - 32, y, 32, 32), L"gear", [] { CloseField(false); g_settings = true; Restart(L"page", 0); Redraw(); });
+    Tool(L"\xE713", R(w - PAD - 32, y, 32, 32), L"gear", [] { CloseField(false); g_settings = true; Restart(L"page", 0); Redraw(); }); if (UpdateWaits()) rt->FillEllipse({{w - PAD - 8, y + 8}, 4, 4}, B(T.acc));
     Tool(L"\xE90D", R(w - PAD - 66, y, 32, 32), L"prev", [] { P.preview = !P.preview; SavePrefs(); Redraw(); }, true, P.preview);
     { auto q = R(w - PAD - 100, y, 32, 32); Tool(L"", q, L"split", Split, true, g_other != nullptr); SplitGlyph(q, g_other ? T.acc : T.text); if (In(q)) g_tip = {g_other ? L"Close split view  (Ctrl+\\)" : L"Split view  (Ctrl+\\)", {q.left - 40, q.bottom + 18}}; }
     bool can = !t.gallery && !Bin(t) && (t.searching() || !t.path.empty()); { static const int ids[] = {0, 1, 3, 2}; int v = View(t), vi = v == 3 ? 2 : v == 2 ? 3 : v; static const wchar_t *gl[] = {L"\xE8FD", L"\xECA5", L"\xF57E", L"\xF158"}, *nm[] = {L"List  (Ctrl+1)", L"Tiles  (Ctrl+2)", L"Columns  (Ctrl+4)", L"Size map  (Ctrl+3)"}; auto g = R(w - PAD - 100 - 8 - 130, y, 130, 32); Fill(g, T.panel, 9, T.panelAlpha * (can ? 1 : .5f));
@@ -951,8 +952,8 @@ static void DrawMenu(float w, float h) {
 static void DrawAsk(float w, float h) {
     float a = Ease(L"ask", 1, 18); Fill(R(0, 0, w, h), 0, 0, .5f * a); Add(R(0, 0, w, h), H_BLOCK); float mw = 420, th = WrapH(g_ask->title, mw - 48, f15), bh = WrapH(g_ask->text, mw - 48), mh = 24 + 24 + 10 + bh + 22 + 34 + 20; (void)th; auto m = R((w - mw) / 2, (h - mh) / 2, mw, mh); Zoom zoom({w / 2, h / 2}, .92f + .08f * a); Fade shown(a);
     Fill(m, Mix(T.panel, T.text, T.light ? 0.f : .03f), 14, a); Edge(m, T.line, 14, a); Text(g_ask->title, R(m.left + 24, m.top + 22, mw - 48, 26), f15, T.text); Text(g_ask->text, R(m.left + 24, m.top + 56, mw - 48, bh + 4), fWrap, T.muted);
-    float yw = TextW(g_ask->yes, f13b) + 32; auto y = R(m.right - 20 - yw, m.bottom - 52, yw, 34), n = R(y.left - 96, m.bottom - 52, 88, 34); Fill(y, g_ask->danger ? (T.light ? 0xC9342B : 0xFF453A) : T.acc, 9, In(y) ? .85f : 1.f); Text(g_ask->yes, y, f13b, g_ask->danger ? 0xFFFFFF : T.onAcc, 1); Fill(n, T.hi, 9, In(n) ? 1.f : .7f); Text(L"Cancel", n, f13b, T.text, 1);
-    Add(n, H_ACT, 80, [] { g_ask.reset(); Redraw(); }); Add(y, H_ACT, 81, [] { auto f = std::move(g_ask->act); g_ask.reset(); f(); Redraw(); });
+    float yw = TextW(g_ask->yes, f13b) + 32; auto y = R(m.right - 20 - yw, m.bottom - 52, yw, 34), n = R(y.left - 96, m.bottom - 52, 88, 34); Fill(y, g_ask->danger ? (T.light ? 0xC9342B : 0xFF453A) : T.acc, 9, In(y) ? .85f : 1.f); Text(g_ask->yes, y, f13b, g_ask->danger ? 0xFFFFFF : T.onAcc, 1); Fill(n, T.hi, 9, In(n) ? 1.f : .7f); Text(g_ask->noText, n, f13b, T.text, 1);
+    Add(n, H_ACT, 80, [] { auto f = std::move(g_ask->no); g_ask.reset(); if (f) f(); Redraw(); }); Add(y, H_ACT, 81, [] { auto f = std::move(g_ask->act); g_ask.reset(); f(); Redraw(); });
 }
 static void DrawBatch(float w, float h) {
     float a = Ease(L"ask", 1, 18); Fill(R(0, 0, w, h), 0, 0, .5f * a); Add(R(0, 0, w, h), H_BLOCK); g_batch->pattern = g_field == F_BATCH ? EditText() : g_batch->pattern; auto n = BatchNames(g_batch->paths, g_batch->pattern); int show = std::min<int>(5, (int)n.size());
@@ -1041,7 +1042,7 @@ static void MoveFocus(int d, bool shift) { Tab& t = C(); int n = (int)t.items.si
     int i = std::abs(d) > 1 << 20 ? (d > 0 ? n - 1 : 0) : t.focus < 0 ? (d > 0 ? 0 : n - 1) : std::clamp(t.focus + d, 0, n - 1); if (shift) SelRange(t.anchor < 0 ? i : t.anchor, i); else SelOne(i); Reveal(i); Redraw(); }
 static bool Key(WPARAM k) {
     bool ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0, alt = GetKeyState(VK_MENU) < 0; Tab& t = C();
-    if (g_ask) { if (k == VK_ESCAPE) g_ask.reset(); else if (k == VK_RETURN && (!g_ask->danger || GetTickCount64() - g_askAt > 500)) { auto f = std::move(g_ask->act); g_ask.reset(); f(); } Redraw(); return true; }
+    if (g_ask) { if (k == VK_ESCAPE) { auto f = std::move(g_ask->no); g_ask.reset(); if (f) f(); } else if (k == VK_RETURN && (!g_ask->danger || GetTickCount64() - g_askAt > 500)) { auto f = std::move(g_ask->act); g_ask.reset(); f(); } Redraw(); return true; }
     if (!g_menu.empty()) {
         if (k == VK_ESCAPE) g_menu.clear(); else if (k == VK_UP || k == VK_DOWN) { int n = (int)g_menu.size(), d = k == VK_UP ? -1 : 1, i = g_menuPick < 0 ? (d > 0 ? -1 : n) : g_menuPick; for (int s = 0; s < n; s++) { i = (i + d + n) % n; if (!g_menu[i].label.empty() && g_menu[i].on) break; } g_menuPick = i; g_mouse = {-1, -1}; }
         else if (k == VK_RETURN && g_menuPick >= 0) { auto f = g_menu[g_menuPick].act; g_menu.clear(); f(); } Redraw(); return true;
@@ -1163,6 +1164,14 @@ void DropHover(bool on) { g_dropping = on; if (on) SetTimer(g_wnd, 10, 40, nullp
 // ---------- window ----------
 static void ScaleUi() { static const float k[] = {.9f, 1, 1.1f, 1.25f}; g_ui = g_dpi * k[P.size]; if (rt) rt->SetDpi(g_ui, g_ui); }
 void ResizeForScale() { ScaleUi(); ForgetPictures(); Redraw(); }
+static bool g_again;
+bool UpdateMoment() { return GetForegroundWindow() == g_wnd && !g_ask && g_menu.empty() && !g_quick && !g_batch && !g_jump && !g_settings && g_field == F_NONE && g_opPart < 0 && !g_dropping && !GetCapture(); }
+void UpdateAsk() {
+    Question(L"Keep Shelf up to date?", L"Once a day Shelf asks GitHub whether a newer version is out, and installs it by itself. You can change this in Settings any time.", L"Yes, keep it new", false, [] { P.update = 2; SavePrefs(); CheckForUpdate(true, false); });
+    g_ask->no = [] { P.update = 0; SavePrefs(); }; g_ask->noText = L"No";
+}
+void UpdateRestart() { Later([] { g_again = true; DestroyWindow(g_wnd); }); }
+bool UpdateHidden() { return false; }
 static void KeepPlace() {
     WINDOWPLACEMENT p{sizeof p}; GetWindowPlacement(g_wnd, &p); auto& r = p.rcNormalPosition; if (r.right - r.left > 300) { P.x = r.left; P.y = r.top; P.w = r.right - r.left; P.h = r.bottom - r.top; } P.maxed = p.showCmd == SW_SHOWMAXIMIZED;
     P.split = g_other ? IndexOf(g_other) + 1 + (g_otherRight ? 0 : 1000) : 0; P.tabs = std::to_wstring(g_at); for (auto& t : g_tabs) P.tabs += L"|" + t->path; SavePrefs();
@@ -1240,8 +1249,9 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (w == 6) { static int n; PollEv(); if (g_ev == EV_READY || ++n > 120) { KillTimer(h, 6); n = 0; } }
         if (w == 7) { KillTimer(h, 7); Redraw(); } if (w == 11) { KillTimer(h, 11); Redraw(); }
         if (w == 8) { KillTimer(h, 8); DrivesAsync(); } if (w == 12) { KillTimer(h, 12); TreeStale(); }
-        if (w == 9 || w == 10) Redraw();
+        if (w == 9 || w == 10) Redraw(); if (w == 14) UpdateTimer();
         return 0;
+    case M_UPDATE: UpdateArrived(l); return 0;
     case M_NOSHARE: Toast(L"Windows' own sharing doesn't work on this PC.", true); return 0;
     case M_LISTED: Arrived((Listed*)l); return 0;
     case M_FOUND: { std::unique_ptr<Found> f((Found*)l); for (auto& t : g_tabs) if (t->gen == f->gen && t->searching()) { Merge(*t, std::move(f->items), true, f->total); t->loading = !f->done; if (f->done) { if (t->gallery) SortEnts(t->items, SORT_DATE, true, false); else SortEnts(t->items, P.sort, P.desc); t->sel.assign(t->items.size(), 0); t->focus = -1; t->stamp++; } Redraw(); } return 0; }
@@ -1274,7 +1284,8 @@ extern "C" { __attribute__((used)) extern constexpr LoadConfig _load_config_used
 #endif
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR args, int show) {
     OleInitialize(nullptr); (void)args; int n = 0; LPWSTR* av = CommandLineToArgvW(GetCommandLineW(), &n); wstring given = n > 1 ? av[1] : L"", second = n > 2 ? av[2] : L""; if (given == L"--share") { std::vector<wstring> f; for (int i = 3; i < n; i++) f.push_back(av[i]); TerminateProcess(GetCurrentProcess(), ShareRun((HWND)(UINT_PTR)_wcstoui64(second.c_str(), nullptr, 10), f)); } LocalFree(av);
-    if (given == L"--catch") return CatchRun(); bool own = given == L"--new"; if (own) given = second.empty() ? L"" : second;
+    if (given == L"--selftest-wait") { Sleep(8000); return 0; }
+    if (given == L"--catch") return CatchRun(); if (given == L"--update") return UpdateElevated(); bool again = given == L"--again"; if (again) given.clear(); bool own = given == L"--new"; if (own) given = second.empty() ? L"" : second;
     if (!given.empty() && !given.starts_with(L"--") && !given.starts_with(L"::") && given.find(L':') == wstring::npos && !given.starts_with(L"\\\\")) { wchar_t f[2048]; if (DWORD k = GetFullPathNameW(given.c_str(), 2048, f, nullptr); k && k < 2048 && Exists(f)) given = f; }
     if (given != L"--selftest") if (PWSTR home = nullptr; SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Profile, 0, nullptr, &home))) { SetCurrentDirectoryW(home); CoTaskMemFree(home); }      // not the folder it was started in: that can be anyone's
     if (given == L"--selftest") { g_ui = 96; ExitProcess(SelfTest(second.empty() ? L"selftest.txt" : second)); }
@@ -1307,13 +1318,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR args, int show) {
     if (!placed) { MONITORINFO mi{sizeof mi}; GetMonitorInfoW(MonitorFromWindow(g_wnd, MONITOR_DEFAULTTONEAREST), &mi); auto& a = mi.rcWork; int ww = std::min(int(1240 * k), int(a.right - a.left)), wh = std::min(int(780 * k), int(a.bottom - a.top)); SetWindowPos(g_wnd, nullptr, a.left + (a.right - a.left - ww) / 2, a.top + (a.bottom - a.top - wh) / 2, ww, wh, SWP_NOZORDER); }
     if (!P.image.empty() && !LoadBackdropImage(P.image)) P.image.clear();
 
-        if (!given.empty()) OpenGiven(given); else if (!own && P.start == 1 && !P.tabs.empty() && !others) { auto v = split(P.tabs); for (size_t i = 1; i < v.size() && i < 40; i++) { auto t = std::make_unique<Tab>(); t->path = v[i].empty() || IsBin(v[i]) || (v[i].starts_with(L"\\\\") && !Special(v[i])) || IsDir(v[i]) ? v[i] : L""; g_tabs.push_back(std::move(t)); } g_at = std::clamp(_wtoi(v[0].c_str()), 0, std::max(0, (int)g_tabs.size() - 1)); }
+        if (!given.empty()) OpenGiven(given); else if (!own && (P.start == 1 || again) && !P.tabs.empty() && (!others || again)) { auto v = split(P.tabs); for (size_t i = 1; i < v.size() && i < 40; i++) { auto t = std::make_unique<Tab>(); t->path = v[i].empty() || IsBin(v[i]) || (v[i].starts_with(L"\\\\") && !Special(v[i])) || IsDir(v[i]) ? v[i] : L""; g_tabs.push_back(std::move(t)); } g_at = std::clamp(_wtoi(v[0].c_str()), 0, std::max(0, (int)g_tabs.size() - 1)); }
     if (g_tabs.empty()) g_tabs.push_back(std::make_unique<Tab>());
     ApplyTheme(); MARGINS mg{0, 0, 1, 0}; DwmExtendFrameIntoClientArea(g_wnd, &mg); SetWindowPos(g_wnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
     MendExplorer(); if (Catching()) MendCatching(); InitDrop(); DrivesAsync(); PollEv(); if (g_ev == EV_STOPPED && P.startEv && EvStart()) g_ev = EV_LOADING; if (g_ev == EV_LOADING) SetTimer(g_wnd, 6, 700, nullptr);
     if (given.empty() && P.split && !others) { size_t i = P.split % 1000 - 1; if (i < g_tabs.size() && (int)i != g_at) { g_other = g_tabs[i].get(); g_otherRight = P.split < 1000; Load(*g_other); } }
     Load(C()); ShowWindow(g_wnd, P.maxed && show != SW_SHOWMINNOACTIVE ? SW_SHOWMAXIMIZED : show); if (show != SW_SHOWMINNOACTIVE && show != SW_SHOWMINIMIZED && show != SW_HIDE) ToFront(g_wnd, false); SetFocus(g_wnd);
-    if (hearing) SetTimer(g_wnd, 13, 5000, nullptr); if (!g_lateNames.empty()) SelectIn(g_lateDir, g_lateNames, g_lateEdit);
+    if (hearing) SetTimer(g_wnd, 13, 5000, nullptr); UpdateGreet(); SetTimer(g_wnd, 14, 20000, nullptr); if (!g_lateNames.empty()) SelectIn(g_lateDir, g_lateNames, g_lateEdit);
     MSG msg; while (GetMessageW(&msg, nullptr, 0, 0)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+    UpdateFinish(); if (g_again) { wchar_t me[1024]; GetModuleFileNameW(nullptr, me, 1024); ShellExecuteW(nullptr, nullptr, me, L"--again", nullptr, SW_SHOWNORMAL); }
     ExitProcess(0);     // helper threads may still be reading; nothing of ours is left to finish
 }

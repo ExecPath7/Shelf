@@ -51,7 +51,7 @@ template <class F> static void EachPref(F f) {
     f(L"Start", P.start); f(L"AskDelete", P.askDelete); f(L"StartEverything", P.startEv); f(L"FolderSizes", P.folderSizes); f(L"Scope", P.scope); f(L"FolderStyle", P.folderStyle);
     f(L"Ver", P.ver); f(L"Density", P.density); f(L"Corners", P.corners); f(L"Icons", P.icons); f(L"Group", P.group); f(L"Sidebar", P.side); f(L"OneClick", P.oneClick); f(L"ExactDates", P.exactDates); f(L"Bars", P.bars); f(L"NewTab", P.newTab); f(L"ColType", P.colType); f(L"ColDate", P.colDate); f(L"Peek", P.peek);
     f(L"HomeHello", P.homeHello); f(L"HomeDrives", P.homeDrives); f(L"HomePins", P.homePins); f(L"HomeRecent", P.homeRecent); f(L"HomeOften", P.homeOften); f(L"Split", P.split); f(L"Share", P.share); f(L"Play", P.play); f(L"SideDrives", P.sideDrives); f(L"SideBin", P.sideBin);
-    f(L"Toolbar", P.tools); f(L"Checks", P.checks); f(L"BlankUp", P.blankUp); f(L"Reuse", P.reuse); f(L"SideNetwork", P.sideNet); f(L"SideGallery", P.sideGallery); f(L"ColCreated", P.colMade); f(L"WidthDate", P.wDate); f(L"WidthType", P.wType); f(L"WidthSize", P.wSize); f(L"WidthCreated", P.wMade); f(L"Suggest", P.sugg);
+    f(L"Toolbar", P.tools); f(L"Checks", P.checks); f(L"BlankUp", P.blankUp); f(L"Reuse", P.reuse); f(L"SideNetwork", P.sideNet); f(L"SideGallery", P.sideGallery); f(L"ColCreated", P.colMade); f(L"WidthDate", P.wDate); f(L"WidthType", P.wType); f(L"WidthSize", P.wSize); f(L"WidthCreated", P.wMade); f(L"Suggest", P.sugg); f(L"Update", P.update);
 }
 template <class F> static void EachText(F f) { f(L"Font", P.font); f(L"Image", P.image); f(L"Tabs", P.tabs); f(L"Pins", P.pins); f(L"Visits", P.visits); f(L"Tree", P.tree); }
 static std::unordered_map<wstring, wstring> g_saved;       // what the registry holds, so a change only writes what is different
@@ -61,6 +61,7 @@ void SavePrefs() {
     EachText([&](const wchar_t* n, wstring& v) { if (fresh(n, v)) RegSetValueExW(k, n, 0, REG_SZ, (BYTE*)v.c_str(), DWORD((v.size() + 1) * 2)); });
     if (k) RegCloseKey(k);
 }
+DWORD PrefNow(const wchar_t* n, DWORD v) { DWORD x, s = 4; return RegGetValueW(HKEY_CURRENT_USER, KEY, n, RRF_RT_REG_DWORD, nullptr, &x, &s) ? v : x; }      // another window may have changed it
 void LoadPrefs() {
     EachPref([](const wchar_t* n, DWORD& v) { DWORD x, s = 4; if (!RegGetValueW(HKEY_CURRENT_USER, KEY, n, RRF_RT_REG_DWORD, nullptr, &x, &s)) v = x; });
     EachText([](const wchar_t* n, wstring& v) {
