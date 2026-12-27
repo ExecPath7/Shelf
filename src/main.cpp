@@ -42,10 +42,16 @@ struct Visit { wstring path; int count; long long day; }; static std::vector<Vis
 static long long Today() { FILETIME f; GetSystemTimeAsFileTime(&f); return (long long)((uint64_t(f.dwHighDateTime) << 32 | f.dwLowDateTime) / 864000000000ull); }
 static double Worth(const Visit& v) { return v.count / (1 + .15 * double(std::max(0ll, Today() - v.day))); }
 static bool Same(const wstring& a, const wstring& b) { return !lstrcmpiW(a.c_str(), b.c_str()); }
+static void KeepVisits() { P.visits.clear(); for (auto& v : g_visits) P.visits += v.path + L"|" + std::to_wstring(v.count) + L"|" + std::to_wstring(v.day) + L"|"; }
+static void OnUi(std::function<void()> f);
+static void PruneVisits() {      // folders that are gone don't belong on Home. A drive that isn't plugged in right now is another matter
+    std::vector<wstring> p; for (auto& v : g_visits) if (v.path.size() > 3 && v.path[1] == L':') p.push_back(v.path); if (p.empty()) return;
+    std::thread([p] { std::set<wstring> gone; for (auto& x : p) if (x.size() < 248 && Exists(x.substr(0, 3)) && !Exists(x)) gone.insert(x); if (!gone.empty()) OnUi([gone] { std::erase_if(g_visits, [&](auto& v) { return gone.count(v.path) > 0; }); KeepVisits(); SavePrefs(); Redraw(); }); }).detach();
+}
 static void Visited(const wstring& p) {
     if (p.empty()) return; bool hit = false; for (auto& v : g_visits) if (Same(v.path, p)) { if (v.count < 999) v.count++; v.day = Today(); hit = true; } if (!hit) g_visits.push_back({p, 1, Today()});
     std::stable_sort(g_visits.begin(), g_visits.end(), [](auto& a, auto& b) { return Worth(a) > Worth(b); }); if (g_visits.size() > 60) { auto keep = std::find_if(g_visits.begin(), g_visits.end(), [&](auto& v) { return Same(v.path, p); }); if (keep - g_visits.begin() >= 60) g_visits[59] = *keep; g_visits.resize(60); }
-    P.visits.clear(); for (auto& v : g_visits) P.visits += v.path + L"|" + std::to_wstring(v.count) + L"|" + std::to_wstring(v.day) + L"|";
+    KeepVisits();
 }
 static std::map<wstring, int> g_views;                      // the view you picked for a folder
 static std::map<wstring, std::pair<float, wstring>> g_spots; // where you were in a folder
@@ -222,7 +228,7 @@ static void Load(Tab& t, bool keep) {
     if (t.searching()) { t.stay = keep; RunSearch(t); return; }
     Cancel(t); t.busy = t.again = false; t.asked = GetTickCount64(); t.loading = true;
     if (!keep) { t.items.clear(); t.sel.clear(); t.focus = t.anchor = -1; t.scroll = t.to = 0; t.error.clear(); auto v = g_views.find(t.path); t.view = v == g_views.end() ? -1 : v->second; t.autoTiles = false; t.loaded = false; t.stamp++; }
-    if (t.path.empty()) { t.stamp++; t.items = g_recent; t.sel.assign(t.items.size(), 0); t.total = t.items.size(); t.loading = false; t.loaded = true; t.error.clear(); DrivesAsync(); if (g_ev == EV_READY) AskRecent(); else if (P.homeRecent) RecentLinksAsync(); }
+    if (t.path.empty()) { PruneVisits(); t.stamp++; t.items = g_recent; t.sel.assign(t.items.size(), 0); t.total = t.items.size(); t.loading = false; t.loaded = true; t.error.clear(); DrivesAsync(); if (g_ev == EV_READY) AskRecent(); else if (P.homeRecent) RecentLinksAsync(); }
     else ListAsync(t.path, t.gen, P.hidden, SortOf(t), DescOf(t));
     if (&t == &C()) SetWindowTextW(g_wnd, (Nice(t.path) + L" - " APP).c_str()); WatchAll();
     if (keep) SetTimer(g_wnd, 15, 1600, nullptr);
