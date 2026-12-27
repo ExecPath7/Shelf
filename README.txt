@@ -1,4 +1,4 @@
-Shelf 0.6 - a fast file explorer for Windows 10 and 11.
+Shelf 0.7 - a fast file explorer for Windows 10 and 11.
 
 Shelf.exe        Open this. Nothing to install.
 Test Shelf.cmd   Optional. Checks the parts that touch files, inside its own temporary folder.

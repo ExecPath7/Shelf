@@ -1,6 +1,8 @@
 // Shelf.exe --selftest <report.txt>: checks the parts that need real Windows, inside its own temporary folder.
 #include "app.h"
 #include "update.h"
+#include <map>
+#include <vector>
 #include <bcrypt.h>
 #include "miniz/miniz.h"
 #include <cstdio>
@@ -16,6 +18,8 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 template <class F> static double Wait(F done, int ms = 5000) { LARGE_INTEGER f, a, b; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&a); ULONGLONG e = GetTickCount64() + ms; MSG m; while (!done() && GetTickCount64() < e) { while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m); if (!done()) Sleep(1); } QueryPerformanceCounter(&b); return double(b.QuadPart - a.QuadPart) * 1000 / f.QuadPart; }
 static void Put(const wstring& p, const char* s) { HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); DWORD n; WriteFile(h, s, (DWORD)strlen(s), &n, nullptr); CloseHandle(h); }
 static OpDone Do(Op o) { OpDone d{o, false, false}; d.ok = RunOpNow(o, d); return d; }
+static wstring Low(wstring s) { if (!s.empty()) CharLowerBuffW(s.data(), (DWORD)s.size()); return s; }
+static uint64_t Size(const wstring& p) { WIN32_FILE_ATTRIBUTE_DATA a; return GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &a) ? uint64_t(a.nFileSizeHigh) << 32 | a.nFileSizeLow : 0; }
 int SelfTest(const wstring& report) {
     g_out = _wfopen(report.c_str(), L"wb"); if (!g_out) return 2;
     WNDCLASSW c{}; c.lpfnWndProc = Proc; c.lpszClassName = L"ShelfTest"; RegisterClassW(&c); g_wnd = CreateWindowW(L"ShelfTest", L"", 0, 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr); ChangeWindowMessageFilterEx(g_wnd, WM_COPYDATA, MSGFLT_ALLOW, nullptr);
@@ -79,6 +83,13 @@ int SelfTest(const wstring& report) {
         Say(!rx.empty() && !ry.empty() && rf == L"3", L"Recycle Bin inside Shelf", g_listed ? F(L"%d things, %.0f ms", (int)g_listed->items.size(), t) + (g_listed->error.empty() ? L"" : L", " + g_listed->error) : L"no answer");
         int back = rx.empty() ? 0 : BinVerb({rx}, "undelete"); Wait([&] { return Exists(x); }, 5000); Say(back == 1 && Exists(x) && !Exists(y), L"put one thing back from the bin", F(L"%d", back)); int away = ry.empty() ? 0 : BinVerb({ry}, "delete"); Wait([&] { return !Exists(ry); }, 5000); Say(away == 1 && !Exists(ry), L"delete one thing in the bin for good", F(L"%d", away));
     }
+    {   // the same name twice in the bin: two different things, each with its own place
+        wstring d1 = Join(root, L"one"), d2 = Join(root, L"two"), a = Join(d1, L"twin.txt"), b = Join(d2, L"twin.txt"), out = Join(root, L"out"); for (auto* d : {&d1, &d2, &out}) CreateDirectoryW(d->c_str(), nullptr); auto look = [&] { std::map<wstring, wstring> m; g_listed = nullptr; PlaceAsync(BIN, 14, false, 1, true); Wait([] { return g_listed && !g_listed->more; }, 15000); if (g_listed) for (auto& e : g_listed->items) if (e.name == L"twin.txt") m[Low(e.dir)] = e.path(); return m; };
+        Put(a, "first"); Put(b, "second!"); Do({Op::Delete, {a, b}}); auto m = look(); wstring ra = m[Low(d1)], rb = m[Low(d2)]; Say(!ra.empty() && !rb.empty() && ra != rb && !lstrcmpiW(BinOrigin(ra).c_str(), a.c_str()) && !lstrcmpiW(BinOrigin(rb).c_str(), b.c_str()), L"same name twice in the bin");
+        auto e = Do({Op::Copy, {ra}, out}); auto m2 = look(); Say(e.ok && e.made.empty() && Size(Join(out, L"twin.txt")) == 5 && !Exists(ra) && !m2.count(Low(d1)) && m2.count(Low(d2)), L"take something out of the bin with its own name", BinOrigin(ra));
+        Put(a, "older"); Do({Op::Delete, {a}}); Sleep(1200); Put(a, "the newer"); Do({Op::Delete, {a}}); int n = RestoreDeleted({a}); Wait([&] { return Exists(a); }, 5000); Say(n == 1 && Size(a) == 9, L"undo brings back the newest one", F(L"%d, %d bytes", n, (int)Size(a)));
+        Say(BinOrigin(a).empty() && !InBin(a) && InBin(ra), L"only real bin files count");
+    }
     {   // looking inside a ZIP without unpacking it
         wstring zd = Join(root, L"look"), in = Join(zd, L"inner"), z; CreateDirectoryW(zd.c_str(), nullptr); CreateDirectoryW(in.c_str(), nullptr); Put(Join(in, L"deep.txt"), "deep"); Put(Join(zd, L"top.txt"), "top"); g_zip = nullptr; ZipAsync({in, Join(zd, L"top.txt")}); Wait([] { return g_zip; }, 20000); if (g_zip) z = g_zip->path;
         g_listed = nullptr; PlaceAsync(z, 12, false, 0, false); Wait([] { return g_listed && !g_listed->more; }, 15000); wstring sub, file; int n = g_listed ? (int)g_listed->items.size() : -1; if (g_listed) for (auto& e : g_listed->items) (e.folder() ? sub : file) = e.real;
@@ -121,6 +132,25 @@ int SelfTest(const wstring& report) {
     { wstring h = Join(root, L"abc.txt"); CreateDirectoryW(root.c_str(), nullptr); Put(h, "abc"); wstring x = Hex(HashFile(h)); Say(x == L"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", L"SHA-256 checksum", x.substr(0, 12)); }
     { wstring dd = Join(root, L"dups"), in = Join(dd, L"\x05E2\x05D5\x05EA\x05E7"); CreateDirectoryW(dd.c_str(), nullptr); CreateDirectoryW(in.c_str(), nullptr); std::string big(200000, 'a'); Put(Join(dd, L"a.bin"), big.c_str()); Put(Join(in, L"b.bin"), big.c_str()); big[199990] = 'b'; Put(Join(dd, L"almost.bin"), big.c_str()); Put(Join(dd, L"e1"), ""); Put(Join(dd, L"e2"), ""); CreateHardLinkW(Join(dd, L"link.bin").c_str(), Join(dd, L"a.bin").c_str(), nullptr);
       g_dup = nullptr; DupsAsync(dd, 9); Wait([] { return g_dup; }, 15000); Say(g_dup && g_dup->items.size() == 2 && g_dup->items[0].size == 200000, L"find duplicates (not fooled by nearly equal, empty or linked files)", g_dup ? F(L"%d found", (int)g_dup->items.size()) : L"no answer"); }
+    {   // restoring makes the folder again, and keeps each thing's own name
+        wstring d = Join(root, L"gone too"), x = Join(d, L"home again.txt"); CreateDirectoryW(d.c_str(), nullptr); Put(x, "abcde"); Do({Op::Delete, {x}}); RemoveDirectoryW(d.c_str()); g_listed = nullptr; PlaceAsync(BIN, 16, false, 0, false); Wait([] { return g_listed && !g_listed->more; }, 15000); wstring r; if (g_listed) for (auto& e : g_listed->items) if (e.name == L"home again.txt" && !lstrcmpiW(e.dir.c_str(), d.c_str())) r = e.real;
+        OpDone o; if (!r.empty()) o = Do({Op::Move, {r}, L""}); Say(!r.empty() && o.ok && o.count == 1 && Size(x) == 5 && !Exists(r) && BinOrigin(r).empty(), L"restore something whose folder is gone as well", F(L"%d", o.count));
+        Do({Op::Delete, {x}}); Put(x, "in the way"); r.clear(); g_listed = nullptr; PlaceAsync(BIN, 17, false, 0, false); Wait([] { return g_listed && !g_listed->more; }, 15000); if (g_listed) for (auto& e : g_listed->items) if (e.name == L"home again.txt" && !lstrcmpiW(e.dir.c_str(), d.c_str())) r = e.real;
+        o = {}; if (!r.empty()) o = Do({Op::Move, {r}, L""}); Say(!r.empty() && o.ok && o.count == 1 && Size(x) == 10 && o.shown.size() == 1 && Size(o.shown[0]) == 5 && o.op.name == L"1" && !Exists(r), L"restore something whose name is taken: both are kept", o.shown.empty() ? L"" : Leaf(o.shown[0]));
+    }
+    {   // an archive with one folder in it unpacks to that folder, not to a folder in a folder
+        wstring d = Join(root, L"one folder"), in = Join(d, L"Trip"); CreateDirectoryW(d.c_str(), nullptr); CreateDirectoryW(in.c_str(), nullptr); Put(Join(in, L"a.txt"), "a"); g_zip = nullptr; ZipAsync({in}); Wait([] { return g_zip; }, 20000); wstring z = g_zip ? g_zip->path : L"", extra, list = ZipList(z, extra); g_zip = nullptr; UnzipAsync(z); Wait([] { return g_zip; }, 20000); wstring q = g_zip ? g_zip->path : L"";
+        Say(Leaf(q).starts_with(L"Trip") && lstrcmpiW(q.c_str(), in.c_str()) && Exists(Join(q, L"a.txt")) && !Exists(Join(q, L"Trip")), L"no folder in a folder after unpacking", Leaf(q)); Say(list.find(L"Trip/a.txt") != wstring::npos && extra.starts_with(L"1 file"), L"see what's in a ZIP without unpacking it", extra);
+    }
+    {   // pictures that move, and PDFs
+        static const BYTE gif[] = {71,73,70,56,57,97,2,0,2,0,240,0,0,255,0,0,0,0,0,33,255,11,78,69,84,83,67,65,80,69,50,46,48,3,1,0,0,0,33,249,4,0,20,0,0,0,33,255,11,73,109,97,103,101,77,97,103,105,99,107,14,103,97,109,109,97,61,48,46,52,53,52,53,52,53,0,44,0,0,0,0,2,0,2,0,0,2,2,132,81,0,33,249,4,0,20,0,0,0,33,255,11,73,109,97,103,101,77,97,103,105,99,107,14,103,97,109,109,97,61,48,46,52,53,52,53,52,53,0,44,0,0,0,0,2,0,2,0,128,0,0,255,0,0,0,2,2,132,81,0,59}; wstring g = Join(root, L"moves.gif"), pd = Join(root, L"two pages.pdf"); HANDLE h = CreateFileW(g.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); DWORD w; WriteFile(h, gif, sizeof gif, &w, nullptr); CloseHandle(h); auto m = LoadMoving(g); Say(m && m->frames.size() == 2 && m->ms[0] == 200 && m->frames[0]->px[0] == 0xFFFF0000 && m->frames[1]->px[0] == 0xFF0000FF, L"play a GIF", F(L"%d pictures", m ? (int)m->frames.size() : 0));
+        std::string b = "%PDF-1.4\n"; std::vector<size_t> at; auto obj = [&](const char* t) { at.push_back(b.size()); b += std::to_string(at.size()) + " 0 obj\n" + t + "\nendobj\n"; }; obj("<</Type/Catalog/Pages 2 0 R>>"); obj("<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>"); obj("<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 400]/Contents 5 0 R/Resources<<>>>>"); obj("<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 200]/Resources<<>>>>"); obj("<</Length 27>>\nstream\n1 0 0 rg 0 0 200 400 re f  \nendstream");
+        size_t x = b.size(); b += "xref\n0 6\n0000000000 65535 f \n"; for (auto o : at) { char l[32]; snprintf(l, 32, "%010u 00000 n \n", (unsigned)o); b += l; } b += "trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n" + std::to_string(x) + "\n%%EOF\n"; Put(pd, b.c_str()); auto p1 = PdfPage(pd, 0, 300), p2 = PdfPage(pd, 1, 300), p3 = PdfPage(pd, 2, 300), p4 = PdfPage(g, 0, 300);
+        Say(p1 && p2 && !p3 && !p4 && p1->w == 150 && p1->h == 300 && p2->w == 300 && p1->px[150 * 150 + 75] == 0xFFFF0000 && p2->px[0] == 0xFFFFFFFF && PdfPages(pd) == 2, L"draw the pages of a PDF", p1 ? F(L"%d x %d, %d pages, %08x", p1->w, p1->h, PdfPages(pd), p1->px[150 * 150 + 75]) : L"Windows' PDF reader gave no answer");
+    }
     Op all{Op::Delete, {root}}; all.forever = true; Do(all); Say(!Exists(root), L"clean up");
+    {   // take what these tests threw away out of the real Recycle Bin again
+        g_listed = nullptr; PlaceAsync(BIN, 15, false, 0, false); Wait([] { return g_listed && !g_listed->more; }, 15000); std::vector<wstring> mine; auto ours = [&](const wstring& d) { wstring l = Low(d), r = Low(root); return l == r || l.starts_with(r + L"\\"); }; if (g_listed) for (auto& e : g_listed->items) if (ours(e.dir)) mine.push_back(e.real); int n = mine.empty() ? 0 : BinVerb(mine, "delete"); Say(n == (int)mine.size(), L"leave nothing in your Recycle Bin", F(L"%d cleaned up", n));
+    }
     fprintf(g_out, "\r\nRESULT: %d passed, %d failed\r\n", g_good, g_bad); fclose(g_out); return g_bad != 0;
 }

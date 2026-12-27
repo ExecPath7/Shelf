@@ -14,7 +14,7 @@
 using std::wstring;
 using Microsoft::WRL::ComPtr;
 #define APP L"Shelf"
-#define VERSION L"0.6"
+#define VERSION L"0.7"
 
 // ---------- settings ----------
 struct Prefs {
@@ -26,7 +26,7 @@ struct Prefs {
     DWORD askDelete = 0, startEv = 0, folderSizes = 1, scope = 0, folderStyle = 0;
     DWORD ver = 0, density = 1, corners = 0, icons = 0, group = 0, side = 1, oneClick = 0, exactDates = 0, bars = 1, newTab = 0, colType = 1, colDate = 1, peek = 1;
     DWORD homeHello = 1, homeDrives = 1, homePins = 1, homeRecent = 1, homeOften = 1, split = 0, share = 50, play = 1, sideDrives = 1, sideBin = 1;
-    DWORD tools = 1, checks = 0, blankUp = 1, reuse = 1, sideNet = 0, sideGallery = 1, colMade = 0, wDate = 128, wType = 130, wSize = 108, wMade = 128, sugg = 1;
+    DWORD tools = 1, checks = 0, blankUp = 1, reuse = 1, sideNet = 0, sideGallery = 1, colMade = 0, wDate = 128, wType = 130, wSize = 108, wMade = 128, sugg = 1, binSort = 1, binDesc = 1;
     DWORD update = 3;           // 0 never, 1 tell me, 2 by itself, 3 not asked yet
     wstring font = L"Inter", image, tabs, pins, visits, tree;
 };
@@ -54,6 +54,9 @@ extern float g_alpha;       // everything drawn is multiplied by this, for fadin
 extern float g_lid;         // how far the next folder picture is open, 0 to 1
 
 struct Pixels { int w = 0, h = 0; std::vector<uint32_t> px; };       // premultiplied BGRA
+struct Movie { wstring path; std::vector<std::shared_ptr<const Pixels>> frames; std::vector<int> ms; int all = 0; };       // a GIF that moves
+std::shared_ptr<Movie> LoadMoving(const wstring& path);
+std::shared_ptr<Pixels> PdfPage(const wstring& path, int page, int px); int PdfPages(const wstring& path);       // pages: 0 until the first one was drawn
 
 enum Hit { H_NONE, H_ACT, H_ROW, H_LIST, H_TAB, H_CAPTION, H_MAX, H_SIDE, H_CRUMB, H_BLOCK, H_PANE, H_SPLIT, H_COLUMN, H_HEAD };
 struct Zone { D2D1_RECT_F r; Hit id; int arg; std::function<void()> act, alt; };     // alt: middle click

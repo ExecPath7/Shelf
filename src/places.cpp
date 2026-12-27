@@ -27,7 +27,7 @@ void PlaceAsync(const wstring& path, unsigned gen, bool hidden, int sort, bool d
     g_listing[gen & 4095] = true;
     std::thread([=] {
         OleInitialize(nullptr); bool bin = IsBin(path); std::vector<Ent> all; wstring error; ULONGLONG next = GetTickCount64() + 350, step = 500;
-        auto send = [&](bool more) { auto* r = new Listed{gen, path, error, all}; r->more = more; SortEnts(r->items, sort, desc); if (!PostMessageW(g_wnd, M_LISTED, 0, (LPARAM)r)) delete r; };
+        auto send = [&](bool more) { auto* r = new Listed{gen, path, error, all}; r->more = more; SortEnts(r->items, sort, desc, !bin || sort != 1); if (!PostMessageW(g_wnd, M_LISTED, 0, (LPARAM)r)) delete r; };
         { ComPtr<IShellItem> f = Make<IShellItem>(path, IID_IShellItem); ComPtr<IEnumShellItems> en;
           if (!f || FAILED(f->BindToHandler(nullptr, BHID_EnumItems, IID_IEnumShellItems, (void**)en.GetAddressOf())) || !en) error = path.starts_with(L"\\\\") || path == NETWORK ? L"This network place can't be reached." : L"Windows can't open this. If it's a phone, unlock it and allow access.";
           else for (IShellItem* raw = nullptr; g_listing[gen & 4095] && en->Next(1, &raw, nullptr) == S_OK; raw = nullptr) {
@@ -70,6 +70,24 @@ bool RunVerb(const std::vector<wstring>& p, const wchar_t* verb, bool quiet) {  
 bool ShareFiles(const std::vector<wstring>& p) {      // see share.cpp
     wchar_t me[1024]; GetModuleFileNameW(nullptr, me, 1024); wstring c = L"\"" + wstring(me) + L"\" --share " + std::to_wstring((UINT_PTR)g_wnd); for (auto& f : p) c += L" \"" + f + L"\""; if (c.size() > 30000) return false; STARTUPINFOW s{sizeof s}; PROCESS_INFORMATION i{}; if (!CreateProcessW(me, c.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &s, &i)) return false;
     AllowSetForegroundWindow(i.dwProcessId); CloseHandle(i.hThread); std::thread([h = i.hProcess] { DWORD e = 0; if (WaitForSingleObject(h, 25000) == WAIT_OBJECT_0 && GetExitCodeProcess(h, &e) && e > 1 && e < 10) PostMessageW(g_wnd, M_NOSHARE, e, 0); CloseHandle(h); }).detach(); return true;
+}
+// Everything in the bin is two files: $Rabc.txt is the thing itself and $Iabc.txt says what it was called and where it was.
+static wstring Note(const wstring& real) { wstring n = Leaf(real); return InBin(real) && n.size() > 2 && n[0] == L'$' && towupper(n[1]) == L'R' && IsDir(Parent(Parent(real))) ? Join(Parent(real), L"$I" + n.substr(2)) : L""; }
+wstring BinOrigin(const wstring& real) {
+    wstring p = Note(real), r; if (p.empty()) return r; HANDLE f = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr); if (f == INVALID_HANDLE_VALUE) return r;
+    std::vector<BYTE> b(70000); DWORD n = 0; ReadFile(f, b.data(), (DWORD)b.size(), &n, nullptr); CloseHandle(f); if (n < 28) return r; int64_t v; memcpy(&v, b.data(), 8); size_t at = 24, len = 260; if (v == 2) { DWORD k; memcpy(&k, &b[24], 4); at = 28, len = k; } else if (v != 1) return r;
+    len = std::min(len, (n - at) / 2); r.resize(len); memcpy(r.data(), &b[at], len * 2); r.resize(wcsnlen(r.data(), len)); return Leaf(r).empty() ? L"" : r;
+}
+void BinForget(const wstring& real) { wstring p = Note(real); if (!p.empty() && !Exists(real)) DeleteFileW(p.c_str()); }
+// The bin's own idea of these things, so every program sees their real names
+IDataObject* BinData(const std::vector<wstring>& reals) {
+    PIDLIST_ABSOLUTE bin = nullptr; ComPtr<IShellFolder> f; ComPtr<IEnumIDList> en; IDataObject* d = nullptr; std::set<wstring> want; for (auto& r : reals) want.insert(Low(r)); std::vector<PITEMID_CHILD> hit;
+    if (FAILED(SHGetKnownFolderIDList(FOLDERID_RecycleBinFolder, 0, nullptr, &bin))) return nullptr;
+    if (SUCCEEDED(SHBindToObject(nullptr, bin, nullptr, IID_IShellFolder, (void**)f.GetAddressOf())) && SUCCEEDED(f->EnumObjects(nullptr, SHCONTF_FOLDERS | SHCONTF_NONFOLDERS | SHCONTF_INCLUDEHIDDEN, en.GetAddressOf())) && en) {
+        PITEMID_CHILD it; while (en->Next(1, &it, nullptr) == S_OK) { STRRET s; wchar_t real[1024] = L""; if (SUCCEEDED(f->GetDisplayNameOf(it, SHGDN_FORPARSING, &s))) StrRetToBufW(&s, it, real, 1024); if (want.count(Low(real))) hit.push_back(it); else CoTaskMemFree(it); }
+        if (!hit.empty()) f->GetUIObjectOf(nullptr, (UINT)hit.size(), (PCUITEMID_CHILD_ARRAY)hit.data(), IID_IDataObject, nullptr, (void**)&d); for (auto* p : hit) CoTaskMemFree(p);
+    }
+    CoTaskMemFree(bin); return d;
 }
 int BinVerb(const std::vector<wstring>& reals, const char* verb) {      // "undelete" or "delete", for things in the Recycle Bin
     PIDLIST_ABSOLUTE bin = nullptr; ComPtr<IShellFolder> f; ComPtr<IEnumIDList> en; int n = 0; std::set<wstring> want; for (auto& r : reals) want.insert(Low(r));

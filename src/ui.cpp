@@ -47,7 +47,7 @@ static const wchar_t* KEY = L"Software\\Shelf";
 template <class F> static void EachPref(F f) {
     f(L"Bg", P.bg); f(L"Text", P.text); f(L"Accent", P.accent); f(L"Panels", P.panels); f(L"Glow", P.glow); f(L"Dim", P.dim); f(L"Size", P.size); f(L"GpuDraw", P.gpuDraw); f(L"Anim", P.anim);
     f(L"X", P.x); f(L"Y", P.y); f(L"W", P.w); f(L"H", P.h); f(L"Maximized", P.maxed);
-    f(L"Hidden", P.hidden); f(L"Extensions", P.ext); f(L"AutoView", P.autoView); f(L"View", P.view); f(L"Tile", P.tile); f(L"Preview", P.preview); f(L"Sort", P.sort); f(L"SortDesc", P.desc);
+    f(L"Hidden", P.hidden); f(L"Extensions", P.ext); f(L"AutoView", P.autoView); f(L"View", P.view); f(L"Tile", P.tile); f(L"Preview", P.preview); f(L"Sort", P.sort); f(L"SortDesc", P.desc); f(L"BinSort", P.binSort); f(L"BinSortDesc", P.binDesc);
     f(L"Start", P.start); f(L"AskDelete", P.askDelete); f(L"StartEverything", P.startEv); f(L"FolderSizes", P.folderSizes); f(L"Scope", P.scope); f(L"FolderStyle", P.folderStyle);
     f(L"Ver", P.ver); f(L"Density", P.density); f(L"Corners", P.corners); f(L"Icons", P.icons); f(L"Group", P.group); f(L"Sidebar", P.side); f(L"OneClick", P.oneClick); f(L"ExactDates", P.exactDates); f(L"Bars", P.bars); f(L"NewTab", P.newTab); f(L"ColType", P.colType); f(L"ColDate", P.colDate); f(L"Peek", P.peek);
     f(L"HomeHello", P.homeHello); f(L"HomeDrives", P.homeDrives); f(L"HomePins", P.homePins); f(L"HomeRecent", P.homeRecent); f(L"HomeOften", P.homeOften); f(L"Split", P.split); f(L"Share", P.share); f(L"Play", P.play); f(L"SideDrives", P.sideDrives); f(L"SideBin", P.sideBin);
@@ -73,7 +73,7 @@ void LoadPrefs() {
     if (P.ver < 2) { P.ver = 2; if (!P.glow && P.image.empty()) P.glow = 1; }       // 0.2 comes with a soft light in the corner
     if (P.ver < 3) { P.ver = 3; if (P.glow && P.image.empty()) P.glow = 3; }        // 0.5 comes with Aurora
     P.density = std::min<DWORD>(P.density, 2); P.corners = std::min<DWORD>(P.corners, 2); P.icons = std::min<DWORD>(P.icons, 1); P.newTab = std::min<DWORD>(P.newTab, 1);
-    P.view = std::min<DWORD>(P.view, 1); P.tile = std::min<DWORD>(P.tile, 2); P.sort = std::min<DWORD>(P.sort, 4); for (DWORD* c : {&P.wDate, &P.wType, &P.wSize, &P.wMade}) *c = std::clamp<DWORD>(*c, 70, 400); P.start = std::min<DWORD>(P.start, 1); P.scope = std::min<DWORD>(P.scope, 1);
+    P.view = std::min<DWORD>(P.view, 1); P.tile = std::min<DWORD>(P.tile, 2); P.sort = std::min<DWORD>(P.sort, 4); P.binSort = std::min<DWORD>(P.binSort, 3); for (DWORD* c : {&P.wDate, &P.wType, &P.wSize, &P.wMade}) *c = std::clamp<DWORD>(*c, 70, 400); P.start = std::min<DWORD>(P.start, 1); P.scope = std::min<DWORD>(P.scope, 1);
     for (DWORD* c : {&P.bg, &P.text, &P.accent}) *c &= 0xFFFFFF;
 }
 
@@ -294,7 +294,7 @@ void Ring(D2D1_POINT_2F c, float rad, float width, float part, UINT32 col, UINT3
 void Line(D2D1_POINT_2F a, D2D1_POINT_2F b, UINT32 c, float width) { rt->DrawLine(a, b, B(c), width, g_round); }
 void Text(const wstring& s, D2D1_RECT_F r, IDWriteTextFormat* f, UINT32 c, int align) {
     if (s.empty() || r.right <= r.left) return;
-    if (auto& l = Lay(s, f, r.right - r.left, r.bottom - r.top, align); l.layout) rt->DrawTextLayout({r.left, r.top}, l.layout.Get(), B(c), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    if (auto& l = Lay(s, f, r.right - r.left, r.bottom - r.top, align); l.layout) rt->DrawTextLayout({r.left, r.top}, l.layout.Get(), B(c), D2D1_DRAW_TEXT_OPTIONS(D2D1_DRAW_TEXT_OPTIONS_CLIP | 4));
 }
 float TextW(const wstring& s, IDWriteTextFormat* f) { return s.empty() ? 0 : Lay(s, f, 4000, 40, 0).width; }
 float WrapH(const wstring& s, float w, IDWriteTextFormat* f) { return s.empty() ? 0 : Lay(s, f ? f : fWrap, w, 1000, 0).height; }

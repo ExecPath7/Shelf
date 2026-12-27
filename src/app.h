@@ -13,7 +13,10 @@ struct Ent {
     uint64_t made = 0;
     wstring path() const;
 };
-enum { M_LISTED = WM_APP + 1, M_FOUND, M_PIXELS, M_OPDONE, M_SHELL, M_PENDING, M_DETAIL, M_DRIVES, M_OPEN, M_ZIPPED, M_DUPS, M_HASHED, M_MEDIA, M_TREE, M_PROGRESS, M_LINKS, M_NOSHARE };
+enum { M_LISTED = WM_APP + 1, M_FOUND, M_PIXELS, M_OPDONE, M_SHELL, M_PENDING, M_DETAIL, M_DRIVES, M_OPEN, M_ZIPPED, M_DUPS, M_HASHED, M_MEDIA, M_TREE, M_PROGRESS, M_LINKS, M_NOSHARE, M_CALL };
+inline bool InBin(const wstring& p) { return p.size() > 15 && p[1] == L':' && !_wcsnicmp(p.c_str() + 2, L"\\$Recycle.Bin\\", 14); }       // the hidden file behind something in the Recycle Bin
+wstring BinOrigin(const wstring& real);      // where it was, with its real name
+void BinForget(const wstring& real);          // it was moved out: take its note away too
 struct Zipped { wstring path, error; bool out; };
 
 // ---------- paths ----------
@@ -70,6 +73,7 @@ void NameDrives(const std::vector<Drive>& v);
 std::shared_ptr<const Pixels> FileIcon(const Ent& e, bool big);         // null until it is ready
 std::shared_ptr<const Pixels> Thumb(const Ent& e, int px);              // pictures, videos, PDFs...; null when there is none (yet)
 bool HasThumb(const Ent& e);
+std::shared_ptr<const Pixels> PdfPic(const Ent& e, int page, int px);       // one page; null until it's drawn, or when it isn't a PDF
 std::shared_ptr<const Pixels> Peek(const Ent& folder);                  // the first picture inside a folder, if there is one
 void PixelsArrived(LPARAM l);
 void ForgetPictures();
@@ -82,12 +86,13 @@ bool MediaKind(const wstring& ext, bool& video);
 void MediaPlay(const wstring& path); void MediaStop(); void MediaToggle(); void MediaSeek(double s); void MediaVolume(float v); void MediaPlace(D2D1_RECT_F r); MediaState MediaNow();
 
 // ---------- changing files ----------
-struct Op { enum Kind { Copy, Move, Delete, Rename, NewFolder, NewFile } kind; std::vector<wstring> src; wstring to, name; std::vector<wstring> names; bool forever = false, undo = false, redo = false; };
+struct Op { enum Kind { Copy, Move, Delete, Rename, NewFolder, NewFile, Turn } kind; std::vector<wstring> src; wstring to, name; std::vector<wstring> names; bool forever = false, undo = false, redo = false; };
 struct OpDone { Op op; bool ok, cancelled; std::vector<std::pair<wstring, wstring>> made; int count = 0; std::vector<wstring> shown; };     // made: from, to, only what Undo may take back; count: how many of the asked things went through; shown: what to select
 void RunOp(Op op);
 bool RunOpNow(Op& op, OpDone& r);       // the same, on this thread
 int SelfTest(const wstring& report);
 int RestoreDeleted(const std::vector<wstring>& paths);
+wstring ZipList(const wstring& p, wstring& extra);       // what's in a ZIP, as text
 void ToClipboard(const std::vector<wstring>& p, bool cut);
 bool ClipboardHasFiles();
 bool FromClipboard(std::vector<wstring>& p, bool& cut);

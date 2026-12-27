@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="Windows 10 | 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0A84FF">
-  <img alt="version 0.6" src="https://img.shields.io/badge/version-0.6-30D158">
+  <img alt="version 0.7" src="https://img.shields.io/badge/version-0.7-30D158">
   <img alt="license GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-8E8E93">
   <img alt="free no ads, no tracking" src="https://img.shields.io/badge/free-no%20ads,%20no%20tracking-FF9F0A">
 </p>
@@ -52,7 +52,7 @@
     <td width="50%" valign="top">
       <img src="docs/images/code.png" alt="A Python file with colored code and line numbers"><br>
       <b>Quick look</b><br>
-      Press <kbd>Space</kbd> for a big preview. Code gets colors and line numbers.
+      Press <kbd>Space</kbd> for a big preview. Code gets colors and line numbers, PDFs show their pages, GIFs move, and a ZIP lists what it holds.
     </td>
     <td width="50%" valign="top">
       <img src="docs/images/song.png" alt="A song playing in quick look with its cover"><br>
@@ -86,7 +86,7 @@
   </tr>
 </table>
 
-**Also in there:** a gallery of all your photos and videos by month · phones and cameras · Recycle Bin with restore · network drives · looks inside ZIP files · share, rotate, set as background · groups by date, type or size · tags and folder colors · rename many files at once · undo and redo · folders that open while you drag over them · pastes a copied picture or text as a file · SHA-256 checksums · Hebrew and other right-to-left file names.
+**Also in there:** a gallery of all your photos and videos by month · phones and cameras · a Recycle Bin you can search and sort, that puts things back with their own names · network drives · looks inside ZIP files, and unpacks them without a folder in a folder · share, rotate, set as background · groups by date, type or size · tags and folder colors · rename many files at once · undo and redo · folders that open while you drag over them · pastes a copied picture or text as a file · SHA-256 checksums · Hebrew and other right-to-left file names.
 
 ## Use it instead of File Explorer
 
@@ -105,7 +105,7 @@ Both only change your own Windows account, and turning them off puts everything 
 | <kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>Ctrl</kbd>+<kbd>L</kbd> | Search / type a path |
 | <kbd>Ctrl</kbd>+<kbd>&#92;</kbd>, <kbd>F6</kbd> | Split view, switch sides |
 | <kbd>F7</kbd> / <kbd>F8</kbd> | Copy / move to the other side |
-| <kbd>Space</kbd> | Quick look |
+| <kbd>Space</kbd> | Quick look (<kbd>Page Up</kbd> / <kbd>Page Down</kbd> turn pages) |
 | <kbd>Ctrl</kbd>+<kbd>T</kbd> / <kbd>W</kbd> / <kbd>Shift</kbd>+<kbd>T</kbd> | New tab / close it / bring it back |
 | <kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd> | List / tiles / size map / columns |
 | <kbd>F2</kbd> | Rename, one or many |

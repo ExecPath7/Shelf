@@ -195,11 +195,27 @@ static std::shared_ptr<Pixels> Decode(const wstring& path, int px) {        // s
     if (FAILED(w->CreateBitmapScaler(s.GetAddressOf())) || FAILED(s->Initialize(f.Get(), x, y, WICBitmapInterpolationModeFant)) || FAILED(w->CreateFormatConverter(c.GetAddressOf())) || FAILED(c->Initialize(s.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom))) return nullptr;
     auto p = std::make_shared<Pixels>(); p->w = x; p->h = y; p->px.resize(size_t(x) * y); return SUCCEEDED(c->CopyPixels(nullptr, x * 4, UINT(p->px.size() * 4), (BYTE*)p->px.data())) ? p : nullptr;
 }
-struct Want { wstring key, path; DWORD attr; int px; bool thumb, real, peek = false; };
+static UINT Meta(IWICMetadataQueryReader* q, const wchar_t* n) { PROPVARIANT v; PropVariantInit(&v); UINT r = 0; if (q && SUCCEEDED(q->GetMetadataByName(n, &v))) r = v.vt == VT_UI1 ? v.bVal : v.vt == VT_UI2 ? v.uiVal : v.vt == VT_BOOL ? v.boolVal != 0 : 0; PropVariantClear(&v); return r; }
+std::shared_ptr<Movie> LoadMoving(const wstring& path) {      // every picture of a GIF, each one complete
+    ComPtr<IWICImagingFactory> w; ComPtr<IWICBitmapDecoder> d; ComPtr<IWICMetadataQueryReader> g; UINT n = 0; auto m = std::make_shared<Movie>(); m->path = path;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), (void**)w.GetAddressOf())) || FAILED(w->CreateDecoderFromFilename(Long(path).c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, d.GetAddressOf())) || FAILED(d->GetFrameCount(&n)) || n < 2) return m;
+    d->GetMetadataQueryReader(g.GetAddressOf()); UINT W = Meta(g.Get(), L"/logscrdesc/Width"), H = Meta(g.Get(), L"/logscrdesc/Height"); if (!W || !H || uint64_t(W) * H > 4000000) return m;
+    n = std::min<UINT>(n, UINT(std::max<uint64_t>(2, (120u << 20) / (uint64_t(W) * H * 4)))); std::vector<uint32_t> all(size_t(W) * H), was, one;
+    for (UINT i = 0; i < n; i++) {
+        ComPtr<IWICBitmapFrameDecode> f; ComPtr<IWICFormatConverter> c; ComPtr<IWICMetadataQueryReader> q; UINT x = 0, y = 0; if (FAILED(d->GetFrame(i, f.GetAddressOf())) || FAILED(f->GetSize(&x, &y)) || !x || !y || x > 8000 || y > 8000 || FAILED(w->CreateFormatConverter(c.GetAddressOf())) || FAILED(c->Initialize(f.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom))) break;
+        one.resize(size_t(x) * y); if (FAILED(c->CopyPixels(nullptr, x * 4, UINT(one.size() * 4), (BYTE*)one.data()))) break;
+        f->GetMetadataQueryReader(q.GetAddressOf()); UINT left = Meta(q.Get(), L"/imgdesc/Left"), top = Meta(q.Get(), L"/imgdesc/Top"), wait = Meta(q.Get(), L"/grctlext/Delay") * 10, after = Meta(q.Get(), L"/grctlext/Disposal"); if (after == 3) was = all;
+        for (UINT r = 0; r < y && top + r < H; r++) for (UINT k = 0; k < x && left + k < W; k++) if (uint32_t v = one[size_t(r) * x + k]; v >> 24) all[size_t(top + r) * W + left + k] = v;
+        auto p = std::make_shared<Pixels>(); p->w = W; p->h = H; p->px = all; m->frames.push_back(p); m->ms.push_back(wait < 20 ? 100 : wait); m->all += m->ms.back();
+        if (after == 3) all = was; else if (after == 2) for (UINT r = top; r < top + y && r < H; r++) for (UINT k = left; k < left + x && k < W; k++) all[size_t(r) * W + k] = 0;
+    }
+    return m;
+}
+struct Want { wstring key, path; DWORD attr; int px; bool thumb, real, peek = false; int page = -1; };
 struct Got { wstring key; std::shared_ptr<const Pixels> p; };
 static std::mutex g_lock; static std::condition_variable g_cv; static std::vector<Want> g_want;    // newest first: what's on screen now matters most
 static std::shared_ptr<Pixels> LoadOne(const Want& w0) {
-    Want w = w0;
+    Want w = w0; if (w.page >= 0) return PdfPage(w.path, w.page, w.px);
     if (w.peek) {
         static const std::set<wstring> pic{L".jpg", L".jpeg", L".png", L".webp", L".heic", L".mp4", L".mov", L".mkv"}; WIN32_FIND_DATAW d; wstring hit; int n = 0;
         HANDLE h = FindFirstFileExW(Long(Join(w.path, L"*")).c_str(), FindExInfoBasic, &d, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH); if (h == INVALID_HANDLE_VALUE) return nullptr;
@@ -256,6 +272,7 @@ bool HasThumb(const Ent& e) {
     return !e.folder() && s.count(Ext(e.name)) && !(e.attr & (FILE_ATTRIBUTE_OFFLINE | 0x400000));      // never pull a cloud file down just to draw it
 }
 std::shared_ptr<const Pixels> Thumb(const Ent& e, int px) { return HasThumb(e) ? Fetch({F(L"t%d:%llu:", px, e.time) + e.path(), e.path(), 0, px, true, true}) : nullptr; }
+std::shared_ptr<const Pixels> PdfPic(const Ent& e, int page, int px) { return !e.folder() && Ext(e.name) == L".pdf" && !(e.attr & (FILE_ATTRIBUTE_OFFLINE | 0x400000)) ? Fetch({F(L"d%d:%d:%llu:", page, px, e.time) + e.path(), e.path(), 0, px, true, true, false, page}) : nullptr; }
 std::shared_ptr<const Pixels> Peek(const Ent& e) { return P.peek && e.folder() && e.real.empty() && !e.path().starts_with(L"\\\\") ? Fetch({F(L"p%llu:", e.time) + e.path(), e.path(), 0, 256, true, true, true}) : nullptr; }
 void PixelsArrived(LPARAM l) {
     std::unique_ptr<Got> g((Got*)l); auto& c = g_cache[g->key]; if (c.p) g_held -= c.p->px.size() * 4; if (g->p) g_held += g->p->px.size() * 4; c.p = g->p; c.ready = true; c.used = g_frame;
@@ -290,7 +307,8 @@ void DetailAsync(const Ent& e) {
                 }
                 wstring t; int lines = 0; for (wchar_t c : d->text) { if (c == L'\r') continue; if (c == L'\t') { t += L"    "; continue; } if (c == L'\n' && ++lines > 3000) break; t += c; } d->text = t;
             }
-        } else if (HasThumb(e)) {
+        } else if (x == L".zip" && !(e.attr & (FILE_ATTRIBUTE_OFFLINE | 0x400000))) d->text = ZipList(e.path(), d->extra);
+        else if (HasThumb(e)) {
             ComPtr<IShellItem2> it; PWSTR s = nullptr;      // "1920 x 1080", "00:03:12"
             static const PROPERTYKEY dim{{0x6444048F, 0x4C8B, 0x11D1, {0x8B, 0x70, 0x08, 0x00, 0x36, 0xB1, 0x1A, 0x03}}, 13}, len{{0x64440490, 0x4C8B, 0x11D1, {0x8B, 0x70, 0x08, 0x00, 0x36, 0xB1, 0x1A, 0x03}}, 3};
             if (SUCCEEDED(SHCreateItemFromParsingName(e.path().c_str(), nullptr, IID_IShellItem2, (void**)it.GetAddressOf()))) {
@@ -322,7 +340,7 @@ struct Sink : IFileOperationProgressSink {
     HRESULT STDMETHODCALLTYPE StartOperations() override { return S_OK; }
     HRESULT STDMETHODCALLTYPE FinishOperations(HRESULT) override { return S_OK; }
     HRESULT STDMETHODCALLTYPE PreRenameItem(DWORD, IShellItem*, LPCWSTR) override { return S_OK; }
-    HRESULT STDMETHODCALLTYPE PostRenameItem(DWORD, IShellItem* i, LPCWSTR n, HRESULT h, IShellItem* m) override { if (Went(h)) { count++; wstring a = Path(i), b = Path(m); if (b.empty() && n) b = Join(Parent(a), n); made.push_back({a, b}); } return S_OK; }
+    HRESULT STDMETHODCALLTYPE PostRenameItem(DWORD, IShellItem* i, LPCWSTR n, HRESULT h, IShellItem* m) override { if (Went(h)) { count++; wstring a = Path(i), b = Path(m); if (b.empty() && n) b = Join(Parent(a), n); made.push_back({a, b}); shown.push_back(b); } return S_OK; }
     HRESULT STDMETHODCALLTYPE PreMoveItem(DWORD, IShellItem* i, IShellItem* d, LPCWSTR n) override { Before(i, d, n); return S_OK; }
     HRESULT STDMETHODCALLTYPE PostMoveItem(DWORD, IShellItem* i, IShellItem*, LPCWSTR, HRESULT h, IShellItem* m) override { if (Went(h) && m) After(i, m); return S_OK; }
     HRESULT STDMETHODCALLTYPE PreCopyItem(DWORD, IShellItem* i, IShellItem* d, LPCWSTR n) override { Before(i, d, n); return S_OK; }
@@ -343,17 +361,21 @@ static bool Perform(Op& op, OpDone& r) {
     DWORD fl = FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR;
     if (op.kind == Op::Delete) fl = op.forever ? FOF_NOCONFIRMATION : FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING;      // still warns when something is too big for the Recycle Bin
     if (op.kind == Op::NewFolder || op.kind == Op::NewFile || (op.kind == Op::Copy && !op.src.empty() && !lstrcmpiW(Parent(op.src[0]).c_str(), op.to.c_str()))) fl |= FOF_RENAMEONCOLLISION;
+    bool out = (op.kind == Op::Copy || op.kind == Op::Move) && !op.src.empty() && InBin(op.src[0]); if (out) { op.kind = Op::Move; if (op.names.empty()) for (auto& s : op.src) { wstring n = Leaf(BinOrigin(s)); op.names.push_back(n.empty() ? Leaf(s) : n); } }      // out of the Recycle Bin, with the name it had
+    if (out) fl |= FOF_RENAMEONCOLLISION;      // that name is taken by now: keep both. Windows' own question would talk about "$R4F2K1.txt"
     sink.kind = op.kind; for (auto& s : op.src) sink.asked.insert(Low(s)); f->SetOperationFlags(fl); f->SetOwnerWindow(g_wnd); f->Advise(&sink, &cookie);
-    if (op.kind == Op::Copy || op.kind == Op::Move || op.kind == Op::NewFolder || op.kind == Op::NewFile) { to = item(op.to); if (!to) return false; }
+    bool home = out && op.to.empty();      // back to where each one came from, making its folder again if that's gone too
+    if (!home && (op.kind == Op::Copy || op.kind == Op::Move || op.kind == Op::NewFolder || op.kind == Op::NewFile)) { to = item(op.to); if (!to) return false; }
     int n = 0;
     if (op.kind == Op::NewFolder) n += SUCCEEDED(f->NewItem(to.Get(), FILE_ATTRIBUTE_DIRECTORY, op.name.c_str(), nullptr, nullptr));
     else if (op.kind == Op::NewFile) n += SUCCEEDED(f->NewItem(to.Get(), FILE_ATTRIBUTE_NORMAL, op.name.c_str(), nullptr, nullptr));
     else for (size_t k = 0; k < op.src.size(); k++) if (auto i = item(op.src[k])) {
+        if (home) { wstring d = Parent(BinOrigin(op.src[k])); if (d.empty()) continue; if (!Exists(d)) SHCreateDirectoryExW(nullptr, d.c_str(), nullptr); to = item(d); if (!to) continue; }
         HRESULT h = op.kind == Op::Copy ? f->CopyItem(i.Get(), to.Get(), nullptr, nullptr) : op.kind == Op::Move ? f->MoveItem(i.Get(), to.Get(), op.names.empty() ? nullptr : op.names[k].c_str(), nullptr) : op.kind == Op::Delete ? f->DeleteItem(i.Get(), nullptr) : f->RenameItem(i.Get(), (op.names.empty() ? op.name : op.names[k]).c_str(), nullptr);
         n += SUCCEEDED(h);
     }
     HRESULT h = n ? f->PerformOperations() : E_FAIL; BOOL ab = FALSE; f->GetAnyOperationsAborted(&ab); f->Unadvise(cookie);
-    r.made = std::move(sink.made); r.shown = std::move(sink.shown); r.count = sink.count; r.cancelled = ab; return SUCCEEDED(h) && !ab;
+    r.made = std::move(sink.made); r.shown = std::move(sink.shown); r.count = op.kind == Op::Delete ? std::min(sink.count, (int)op.src.size()) : sink.count; r.cancelled = ab; if (out) { std::set<wstring> right; for (auto& s : op.names) right.insert(Low(s)); int odd = 0; for (auto& s : r.shown) odd += !right.count(Low(Leaf(s))); r.op.name = odd ? std::to_wstring(odd) : L""; r.op.kind = Op::Move; for (auto& s : op.src) BinForget(s); r.made.clear(); } return SUCCEEDED(h) && !ab;
 }
 bool RunOpNow(Op& op, OpDone& r) { return Perform(op, r); }
 void RunOp(Op op) {
@@ -373,7 +395,9 @@ static HGLOBAL Files(const std::vector<wstring>& p) {
 }
 static UINT EffectFormat() { static UINT f = RegisterClipboardFormatW(L"Preferred DropEffect"); return f; }
 template <class T> static ComPtr<T> FromItems(const std::vector<wstring>& p, REFGUID handler, REFIID iid);
+IDataObject* BinData(const std::vector<wstring>& reals);
 void ToClipboard(const std::vector<wstring>& p, bool cut) {
+    if (!p.empty() && InBin(p[0])) { ComPtr<IDataObject> d; d.Attach(BinData(p)); if (d) { OleSetClipboard(d.Get()); return; } }
     if (!p.empty() && Special(Parent(p[0]))) { if (auto d = FromItems<IDataObject>(p, BHID_DataObject, IID_IDataObject)) OleSetClipboard(d.Get()); return; }
     if (p.empty() || !OpenClipboard(g_wnd)) return;
     EmptyClipboard(); SetClipboardData(CF_HDROP, Files(p)); HGLOBAL e = GlobalAlloc(GMEM_MOVEABLE, 4); *(DWORD*)GlobalLock(e) = cut ? DROPEFFECT_MOVE : DROPEFFECT_COPY | DROPEFFECT_LINK; GlobalUnlock(e); SetClipboardData(EffectFormat(), e); CloseClipboard();
@@ -390,7 +414,7 @@ bool FromClipboard(std::vector<wstring>& p, bool& cut) {
     if (!OpenClipboard(g_wnd)) return false;
     if (HANDLE h = GetClipboardData(CF_HDROP)) p = Unpack((HDROP)h);
     if (HANDLE e = GetClipboardData(EffectFormat())) if (auto* d = (DWORD*)GlobalLock(e)) { cut = *d & DROPEFFECT_MOVE; GlobalUnlock(e); }
-    CloseClipboard(); return !p.empty();
+    CloseClipboard(); if (!p.empty() && InBin(p[0])) cut = true; return !p.empty();
 }
 void CopyText(const wstring& s) {
     if (!OpenClipboard(g_wnd)) return;
@@ -494,7 +518,7 @@ void Watch(const wstring& path, const wstring& other) {
 // ---------- drag and drop ----------
 static std::vector<wstring> g_dragging;
 void DragOut(const std::vector<wstring>& p) {
-    auto d = FromItems<IDataObject>(p, BHID_DataObject, IID_IDataObject); if (!d) return;
+    ComPtr<IDataObject> d; if (!p.empty() && InBin(p[0])) d.Attach(BinData(p)); if (!d) d = FromItems<IDataObject>(p, BHID_DataObject, IID_IDataObject); if (!d) return;
     g_dragging = p; DWORD e = 0; SHDoDragDrop(g_wnd, d.Get(), nullptr, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK, &e); g_dragging.clear();
 }
 static std::vector<wstring> Dropped(IDataObject* d) {
@@ -509,7 +533,7 @@ struct DropIn : IDropTarget {
     ULONG STDMETHODCALLTYPE Release() override { return InterlockedDecrement(&refs); }
     DWORD Choose(DWORD keys, POINTL pt, DWORD ok, wstring& to) {
         to = DropFolderAt({pt.x, pt.y}); if (to.empty()) return DROPEFFECT_NONE;
-        if (files.empty()) return ok & DROPEFFECT_COPY ? DROPEFFECT_COPY : ok;
+        if (files.empty()) return ok & DROPEFFECT_COPY ? DROPEFFECT_COPY : ok; if (InBin(files[0])) return IsBin(to) ? DROPEFFECT_NONE : DROPEFFECT_MOVE;      // things only leave the Recycle Bin, they are never copied
         for (auto& f : files) { if (!lstrcmpiW(f.c_str(), to.c_str())) return DROPEFFECT_NONE; wstring in = f + L"\\"; if (to.size() >= in.size() && !_wcsnicmp(to.c_str(), in.c_str(), in.size())) return DROPEFFECT_NONE; }   // a folder can't go inside itself
         bool same = !lstrcmpiW(Parent(files[0]).c_str(), to.c_str()), ctrl = keys & MK_CONTROL, shift = keys & MK_SHIFT; if ((keys & 0x20 || (ctrl && shift)) && ok & DROPEFFECT_LINK) return DROPEFFECT_LINK; if (IsBin(to)) return DROPEFFECT_MOVE;
         if (same && !ctrl) return DROPEFFECT_NONE;
@@ -545,14 +569,16 @@ int RestoreDeleted(const std::vector<wstring>& paths) {
     if (FAILED(SHGetKnownFolderIDList(FOLDERID_RecycleBinFolder, 0, nullptr, &bin))) return 0;
     if (SUCCEEDED(SHBindToObject(nullptr, bin, nullptr, IID_IShellFolder2, (void**)f.GetAddressOf())) && SUCCEEDED(f->EnumObjects(g_wnd, SHCONTF_FOLDERS | SHCONTF_NONFOLDERS | SHCONTF_INCLUDEHIDDEN, en.GetAddressOf())) && en) {
         static const PROPERTYKEY from{{0x9B174B33, 0x40FF, 0x11D2, {0xA2, 0x7E, 0x00, 0xC0, 0x4F, 0xC3, 0x08, 0x71}}, 2};
-        PITEMID_CHILD it; std::vector<PITEMID_CHILD> got; std::map<wstring, std::pair<wstring, PITEMID_CHILD>> best;
+        PITEMID_CHILD it; std::vector<PITEMID_CHILD> got; std::map<wstring, std::pair<double, PITEMID_CHILD>> best;
         while (en->Next(1, &it, nullptr) == S_OK) {
-            got.push_back(it); VARIANT v; VariantInit(&v); STRRET s; wchar_t name[MAX_PATH] = L"", real[MAX_PATH] = L"";
+            got.push_back(it); VARIANT v; VariantInit(&v); STRRET s; wchar_t name[MAX_PATH] = L"", real[1024] = L"";
             if (FAILED(f->GetDetailsEx(it, &from, &v)) || v.vt != VT_BSTR) { VariantClear(&v); continue; }
             if (SUCCEEDED(f->GetDisplayNameOf(it, SHGDN_INFOLDER, &s))) StrRetToBufW(&s, it, name, MAX_PATH);
-            if (SUCCEEDED(f->GetDisplayNameOf(it, SHGDN_FORPARSING, &s))) StrRetToBufW(&s, it, real, MAX_PATH);
+            if (SUCCEEDED(f->GetDisplayNameOf(it, SHGDN_FORPARSING, &s))) StrRetToBufW(&s, it, real, 1024);
             wstring p = low(Join(v.bstrVal, name)), x = Ext(real); VariantClear(&v); if (!want.count(p)) p += x;       // Windows may leave the ending off the name
-            if (want.count(p)) best[p] = {real, it};        // the last one listed wins when the same name was deleted twice
+            if (!want.count(p)) continue; double when = 0; static const PROPERTYKEY gone{{0x9B174B33, 0x40FF, 0x11D2, {0xA2, 0x7E, 0x00, 0xC0, 0x4F, 0xC3, 0x08, 0x71}}, 3}; if (SUCCEEDED(f->GetDetailsEx(it, &gone, &v)) && v.vt == VT_DATE) when = v.date; VariantClear(&v);
+            WIN32_FILE_ATTRIBUTE_DATA a{}; wstring note = real; if (auto k = note.rfind(L"\\$R"); k != wstring::npos) { note[k + 2] = L'I'; if (GetFileAttributesExW(note.c_str(), GetFileExInfoStandard, &a)) when += double(uint64_t(a.ftLastWriteTime.dwHighDateTime) << 32 | a.ftLastWriteTime.dwLowDateTime) / 864000000000.0 * 1e-9; }
+            if (auto [b, fresh] = best.try_emplace(p, when, it); !fresh && when >= b->second.first) b->second = {when, it};        // the same name deleted twice: the newest one comes back
         }
         for (auto& [p, b] : best) {
             ComPtr<IContextMenu> c; PCUITEMID_CHILD one = b.second; if (FAILED(f->GetUIObjectOf(g_wnd, 1, &one, IID_IContextMenu, nullptr, (void**)c.GetAddressOf()))) continue;

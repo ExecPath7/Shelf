@@ -97,6 +97,22 @@ static bool OpenZip(const wstring& p, const wstring& to, wstring& err) {       /
     }
     if (bad) err = L"Some files in the archive are damaged and couldn't be unpacked."; return true;
 }
+static wstring Unwrap(const wstring& to, const wstring& dir) {       // an archive that holds just one folder: no folder in a folder
+    WIN32_FIND_DATAW d; HANDLE h = FindFirstFileW(LongPath(Join(to, L"*")).c_str(), &d); if (h == INVALID_HANDLE_VALUE) return to; wstring only; int n = 0;
+    do if (wcscmp(d.cFileName, L".") && wcscmp(d.cFileName, L"..")) { n++; if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY && !(d.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) only = d.cFileName; } while (n < 2 && FindNextFileW(h, &d)); FindClose(h);
+    if (n != 1 || only.empty()) return to; wstring mid = FreeName(dir, only + L" ~", L""); if (!MoveFileW(LongPath(Join(to, only)).c_str(), LongPath(mid).c_str())) return to;
+    if (!RemoveDirectoryW(LongPath(to).c_str())) { MoveFileW(LongPath(mid).c_str(), LongPath(Join(to, only)).c_str()); return to; }
+    wstring last = FreeName(dir, only, L""); return MoveFileW(LongPath(mid).c_str(), LongPath(last).c_str()) ? last : mid;
+}
+wstring ZipList(const wstring& p, wstring& extra) {
+    File f(p, false); LARGE_INTEGER sz; mz_zip_archive z{}; if (!f.ok() || !GetFileSizeEx(f.h, &sz)) return L""; z.m_pRead = File::Read; z.m_pIO_opaque = &f; if (!mz_zip_reader_init(&z, sz.QuadPart, 0)) return L"";
+    std::shared_ptr<void> end(nullptr, [&](void*) { mz_zip_reader_end(&z); }); auto st = std::make_unique<mz_zip_archive_file_stat>(); mz_uint n = mz_zip_reader_get_num_files(&z); int files = 0; uint64_t all = 0; wstring s;
+    for (mz_uint i = 0; i < n; i++) {
+        if (!mz_zip_reader_file_stat(&z, i, st.get())) break; if (!st->m_is_directory) files++, all += st->m_uncomp_size; if (i >= 1000) continue; std::string raw(st->m_filename); wstring name = Wide(raw, st->m_bit_flag & 0x800 ? CP_UTF8 : CP_OEMCP);
+        for (auto& c : name) if (c < 32) c = L'_'; s += name; if (!st->m_is_directory) s += L"    " + Bytes((double)st->m_uncomp_size); if (st->m_is_encrypted) s += L"    (password)"; s += L"\n";
+    }
+    if (n > 1000) s += F(L"and %u more\n", n - 1000); extra = (files == 1 ? wstring(L"1 file") : F(L"%d files", files)) + L", " + Bytes((double)all) + L" unpacked"; return s;
+}
 void UnzipAsync(const wstring& p) {
     std::thread([p] {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
@@ -105,6 +121,7 @@ void UnzipAsync(const wstring& p) {
         wstring e; bool done = Ext(n) == L".zip" && OpenZip(p, to, e);
         if (!done) { if (RunTar(p, to)) e = L"Some files in the archive couldn't be unpacked."; if (auto zone = Zone(p); !zone.empty()) MarkAll(to, zone); }
         if (RemoveDirectoryW(LongPath(to).c_str()) && (e.empty() || !done)) e = L"Windows couldn't open this archive. It may be damaged, empty or have a password.";      // only succeeds when nothing came out
+        else if (e.empty()) to = Unwrap(to, dir);
         Tell(to, e, true);
     }).detach();
 }
