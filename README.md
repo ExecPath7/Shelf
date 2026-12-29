@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="Windows 10 | 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0A84FF">
-  <img alt="version 0.7" src="https://img.shields.io/badge/version-0.7-30D158">
+  <img alt="version 0.8" src="https://img.shields.io/badge/version-0.8-30D158">
   <img alt="license GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-8E8E93">
   <img alt="free no ads, no tracking" src="https://img.shields.io/badge/free-no%20ads,%20no%20tracking-FF9F0A">
 </p>
@@ -36,6 +36,18 @@
 ## Features
 
 <table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/types.png" alt="A folder with a different icon for each kind of file"><br>
+      <b>An icon for every kind of file</b><br>
+      Each type has its own color and sign, so a spreadsheet never looks like a script. Types Shelf doesn't know show their letters.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/home.png" alt="The Home page with drives and pinned folders"><br>
+      <b>Home</b><br>
+      Your drives, pinned folders, the folders you use most and your newest files.
+    </td>
+  </tr>
   <tr>
     <td width="50%" valign="top">
       <img src="docs/images/split.png" alt="Two folders next to each other"><br>
@@ -67,9 +79,9 @@
       Compares what's really inside the files, then picks the extra copies for you. You decide what goes to the Recycle Bin.
     </td>
     <td width="50%" valign="top">
-      <img src="docs/images/home.png" alt="The Home page with drives and pinned folders"><br>
-      <b>Home</b><br>
-      Your drives, pinned folders, the folders you use most and your newest files.
+      <img src="docs/images/columns.png" alt="Folders in columns with a code preview"><br>
+      <b>Columns</b><br>
+      Every step of the way next to each other (<kbd>Ctrl</kbd>+<kbd>4</kbd>). There's also a list, tiles, a size map and a folder tree in the sidebar.
     </td>
   </tr>
   <tr>
@@ -79,14 +91,14 @@
       Light and dark, or pick your own colors, font, background picture and corner style.
     </td>
     <td width="50%" valign="top">
-      <img src="docs/images/columns.png" alt="Folders in columns with a code preview"><br>
-      <b>Columns</b><br>
-      Every step of the way next to each other (<kbd>Ctrl</kbd>+<kbd>4</kbd>). There's also a list, tiles, a size map and a folder tree in the sidebar.
+      <img src="docs/images/map.png" alt="Folders drawn as blocks, the biggest ones the largest"><br>
+      <b>Size map</b><br>
+      See at a glance what takes up space (<kbd>Ctrl</kbd>+<kbd>3</kbd>).
     </td>
   </tr>
 </table>
 
-**Also in there:** a gallery of all your photos and videos by month · phones and cameras · a Recycle Bin you can search and sort, that puts things back with their own names · network drives · looks inside ZIP files, and unpacks them without a folder in a folder · share, rotate, set as background · groups by date, type or size · tags and folder colors · rename many files at once · undo and redo · folders that open while you drag over them · pastes a copied picture or text as a file · SHA-256 checksums · Hebrew and other right-to-left file names.
+**Also in there:** a gallery of all your photos and videos by month · phones and cameras · a Recycle Bin you can search and sort, that puts things back with their own names · network drives · looks inside ZIP files, and unpacks them without a folder in a folder · share, rotate, set as background · groups by date, type or size · tags and folder colors · make files read-only, one or many · click a kind in the preview panel to select those files · rename many files at once · undo and redo · folders that open while you drag over them · pastes a copied picture or text as a file · SHA-256 checksums · Hebrew and other right-to-left file names.
 
 ## Use it instead of File Explorer
 

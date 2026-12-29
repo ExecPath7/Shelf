@@ -41,7 +41,6 @@ struct Listed { unsigned gen; wstring path, error; std::vector<Ent> items; bool 
 void ListAsync(const wstring& path, unsigned gen, bool hidden, int sort, bool desc);
 struct Found { unsigned gen; std::vector<Ent> items; uint64_t total; bool done; };
 void ScanAsync(std::vector<wstring> roots, const wstring& text, const wstring& exts, unsigned gen);   // plain search, when Everything isn't there
-void StopScan();
 struct DupFound { unsigned gen; std::vector<Ent> items; uint64_t n; int step; bool done; };      // step 0: n files seen so far, 1: n percent compared, 2: finished
 void DupsAsync(const wstring& root, unsigned gen);
 void StopDups();
@@ -86,11 +85,15 @@ bool MediaKind(const wstring& ext, bool& video);
 void MediaPlay(const wstring& path); void MediaStop(); void MediaToggle(); void MediaSeek(double s); void MediaVolume(float v); void MediaPlace(D2D1_RECT_F r); MediaState MediaNow();
 
 // ---------- changing files ----------
-struct Op { enum Kind { Copy, Move, Delete, Rename, NewFolder, NewFile, Turn } kind; std::vector<wstring> src; wstring to, name; std::vector<wstring> names; bool forever = false, undo = false, redo = false; };
+struct Op { enum Kind { Copy, Move, Delete, Rename, NewFolder, NewFile, Turn, Lock } kind; std::vector<wstring> src; wstring to, name; std::vector<wstring> names; bool forever = false, undo = false, redo = false; };
 struct OpDone { Op op; bool ok, cancelled; std::vector<std::pair<wstring, wstring>> made; int count = 0; std::vector<wstring> shown; };     // made: from, to, only what Undo may take back; count: how many of the asked things went through; shown: what to select
 void RunOp(Op op);
 bool RunOpNow(Op& op, OpDone& r);       // the same, on this thread
 int SelfTest(const wstring& report);
+struct Locked { std::vector<wstring> changed; int refused = 0; wstring why; };      // changed: only the ones that were different before, so Undo leaves the rest alone
+bool Lockable(const Ent& e);            // real files only: no folders, nothing in the Recycle Bin or inside a ZIP
+inline bool ReadOnly(const Ent& e) { return e.attr & FILE_ATTRIBUTE_READONLY && Lockable(e); }
+Locked SetReadOnly(const std::vector<wstring>& p, bool on);
 int RestoreDeleted(const std::vector<wstring>& paths);
 wstring ZipList(const wstring& p, wstring& extra);       // what's in a ZIP, as text
 void ToClipboard(const std::vector<wstring>& p, bool cut);

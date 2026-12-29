@@ -14,7 +14,7 @@
 using std::wstring;
 using Microsoft::WRL::ComPtr;
 #define APP L"Shelf"
-#define VERSION L"0.7"
+#define VERSION L"0.8"
 
 // ---------- settings ----------
 struct Prefs {
@@ -84,6 +84,9 @@ void FolderPic(D2D1_RECT_F r, UINT32 c, float alpha = 1, bool paper = true, cons
 void FilePic(D2D1_RECT_F r, const wstring& ext, float alpha = 1);      // and its own page for a kind of file
 UINT32 KindColour(const wstring& ext);
 const wchar_t* KindName(const wstring& ext);
+UINT32 LookColour(const wstring& ext);      // the colour of its picture; KindColour is that of its group
+bool Pictured(const wstring& ext);          // a photo or a video
+void TypeMark(D2D1_RECT_F r, const wstring& ext, bool big, float alpha = 1);       // goes on top of a preview, says what it is
 void Ring(D2D1_POINT_2F c, float rad, float width, float part, UINT32 col, UINT32 back);
 void Shine(D2D1_RECT_F r, UINT32 top, UINT32 bottom, float rad, float a = 1);      // a soft vertical gradient
 ID2D1Bitmap* Picture(const std::shared_ptr<const Pixels>& p);

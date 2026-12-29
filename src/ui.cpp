@@ -14,13 +14,13 @@ float g_dpi = 96, g_ui = 96, g_dt = .016f; D2D1_POINT_2F g_mouse{-1, -1};
 bool g_anim; unsigned g_frame;
 std::vector<Zone> g_zones;
 
-static ID2D1Factory* g_d2d; IDWriteFactory* g_dw; static ID2D1StrokeStyle* g_round;
+ID2D1Factory* g_d2d; IDWriteFactory* g_dw; ID2D1StrokeStyle* g_round;
 static ComPtr<IDWriteFontCollection> g_inter;
 static ID2D1SolidColorBrush* br;
 static ComPtr<ID2D1Bitmap> g_back, g_photo;
 static ComPtr<IWICBitmapSource> g_picture;
 static D2D1_SIZE_F g_backSize, g_photoSize;
-static ComPtr<ID2D1PathGeometry> g_folder, g_page, g_fold;
+static ComPtr<ID2D1PathGeometry> g_folder;
 static std::unordered_map<uint64_t, ComPtr<ID2D1LinearGradientBrush>> g_grads;
 struct Pic { std::shared_ptr<const Pixels> src; ComPtr<ID2D1Bitmap> bmp; ComPtr<ID2D1BitmapBrush> brush; unsigned used; };
 static std::unordered_map<const Pixels*, Pic> g_pics;
@@ -279,7 +279,7 @@ static float Rad(const D2D1_RECT_F& r, float rad) { if (!P.corners || rad >= std
 void Fill(D2D1_RECT_F r, UINT32 c, float rad, float a) { rad = Rad(r, rad); if (rad) rt->FillRoundedRectangle({r, rad, rad}, B(c, a)); else rt->FillRectangle(r, B(c, a)); }
 void Edge(D2D1_RECT_F r, UINT32 c, float rad, float a, float width) { rad = Rad(r, rad); float i = width / 2; rt->DrawRoundedRectangle({{r.left + i, r.top + i, r.right - i, r.bottom - i}, rad, rad}, B(c, a), width); }
 void Card(D2D1_RECT_F r) { Shine(r, Mix(T.panel, T.light ? 0xFFFFFF : T.text, T.light ? .5f : .035f), T.panel, 14, T.panelAlpha); Edge(r, T.light ? Mix(T.bg, 0, .07f) : Mix(T.panel, T.text, .075f), 14, 1); }
-static ID2D1LinearGradientBrush* Grad(UINT32 a, UINT32 b) {
+ID2D1LinearGradientBrush* Grad(UINT32 a, UINT32 b) {
     auto& g = g_grads[uint64_t(a) << 32 | b];
     if (!g) { D2D1_GRADIENT_STOP st[] = {{0, D2D1::ColorF(a)}, {1, D2D1::ColorF(b)}}; ComPtr<ID2D1GradientStopCollection> c; if (SUCCEEDED(rt->CreateGradientStopCollection(st, 2, c.GetAddressOf()))) rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0, 0}, {0, 1}), c.Get(), g.GetAddressOf()); }
     return g.Get();
@@ -345,38 +345,6 @@ void FolderPic(D2D1_RECT_F r, UINT32 c, float a, bool paper, const wchar_t* glyp
     if (glyph && big) { D2D1_MATRIX_3X2_F m = D2D1::Matrix3x2F(s * .62f, 0, 0, s * .62f, x, y) * *D2D1::Matrix3x2F::ReinterpretBaseType(&old); rt->SetTransform(m); float gy = (front.top + front.bottom) / 2 / .62f; Text(glyph, R(50 / .62f - 30, gy - 30, 60, 60), fIconBig, Mix(c, 0xFFFFFF, .88f), 1); }
     P.corners = cs; rt->SetTransform(old);
 }
-struct KindOf { const wchar_t* exts; UINT32 c; const wchar_t* glyph; const wchar_t* name; };
-static const KindOf& KindFor(const wstring& e) {
-    static const KindOf k[] = {{L".jpg.jpeg.png.gif.webp.bmp.heic.avif.tif.tiff.svg.ico.jfif.cr2.cr3.nef.arw.dng.raf.", 0xBF5AF2, L"\xE8B9", L"Pictures"}, {L".psd.ai.afphoto.afdesign.xcf.fig.kra.", 0x5E5CE6, L"\xE790", L"Design"}, {L".mp4.mkv.mov.avi.webm.wmv.m4v.mpg.mpeg.flv.ts.", 0xFF375F, L"\xE8B2", L"Videos"}, {L".mp3.flac.wav.m4a.ogg.opus.aac.wma.mid.", 0xFF453A, L"\xE8D6", L"Music"},
-        {L".pdf.", 0xE5352B, L"\xE8A5", L"PDF"}, {L".docx.doc.rtf.odt.epub.", 0x2F7CF6, L"\xE8A5", L"Documents"}, {L".xlsx.xls.csv.ods.tsv.", 0x28A745, L"\xE80A", L"Spreadsheets"}, {L".pptx.ppt.odp.key.", 0xF2711C, L"\xE7F4", L"Presentations"}, {L".zip.rar.7z.tar.gz.xz.cab.", 0xF0A92B, L"\xF012", L"Archives"}, {L".iso.img.vhd.vhdx.", 0x8E8E93, L"\xE958", L"Disk images"},
-        {L".c.cpp.h.hpp.cs.py.js.ts.tsx.jsx.html.htm.css.lua.luau.rs.go.java.kt.swift.php.rb.sql.xml.json.yml.yaml.toml.sh.ps1.cmd.bat.reg.vbs.cmake.", 0x2FB5A8, L"\xE943", L"Code"}, {L".txt.md.log.ini.cfg.nfo.srt.", 0x8E8E93, L"\xE8A4", L"Text"}, {L".ttf.otf.woff.woff2.", 0x636AE8, L"\xE8D2", L"Fonts"}, {L".dll.sys.bin.dat.msi.drv.", 0x7C7C82, L"\xE713", L"System files"}, {L".torrent.", 0x30B0C7, L"\xE896", L"Torrents"}, {L".blend.stl.obj.3mf.glb.fbx.step.", 0xFF8A3D, L"\xF158", L"3D"}};
-    static const KindOf other{L"", 0x7C7C82, L"\xE7C3", L"Other"}; if (e.size() > 1) for (auto& x : k) if (wcsstr(x.exts, (e + L".").c_str())) return x; return other;
-}
-UINT32 KindColour(const wstring& e) { return KindFor(e).c; }
-const wchar_t* KindName(const wstring& e) { return KindFor(e).name; }
-// A page with a turned corner, on an 80 x 100 grid.
-void FilePic(D2D1_RECT_F r, const wstring& ext, float a) {
-    if (!g_page) {
-        ComPtr<ID2D1GeometrySink> k; auto arc = [&](float x, float y, float rad) { k->AddArc({{x, y}, {rad, rad}, 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL}); };
-        if (FAILED(g_d2d->CreatePathGeometry(g_page.GetAddressOf())) || FAILED(g_page->Open(k.GetAddressOf()))) { g_page.Reset(); return; }
-        k->BeginFigure({0, 10}, D2D1_FIGURE_BEGIN_FILLED); arc(10, 0, 10); k->AddLine({54, 0}); k->AddLine({80, 26}); k->AddLine({80, 90}); arc(70, 100, 10); k->AddLine({10, 100}); arc(0, 90, 10); k->EndFigure(D2D1_FIGURE_END_CLOSED); k->Close(); k.Reset();
-        if (FAILED(g_d2d->CreatePathGeometry(g_fold.GetAddressOf())) || FAILED(g_fold->Open(k.GetAddressOf()))) { g_fold.Reset(); return; }
-        k->BeginFigure({54, 0}, D2D1_FIGURE_BEGIN_FILLED); k->AddLine({80, 26}); k->AddLine({62, 26}); k->AddArc({{54, 18}, {8, 8}, 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL}); k->EndFigure(D2D1_FIGURE_END_CLOSED); k->Close();
-    }
-    if (!g_page || !g_fold) return;
-    auto& k = KindFor(ext); float w = r.right - r.left, h = r.bottom - r.top, s = std::min(w / 80, h / 100), x = r.left + (w - 80 * s) / 2, y = r.top + (h - 100 * s) / 2; bool big = w > 40;
-    D2D1_MATRIX_3X2_F old; rt->GetTransform(&old); auto world = *D2D1::Matrix3x2F::ReinterpretBaseType(&old), base = D2D1::Matrix3x2F(s, 0, 0, s, x, y) * world; rt->SetTransform(base); DWORD cs = P.corners; P.corners = 0;
-    if (!big) {     // in the list: a small coloured page
-        if (auto* g = Grad(Mix(k.c, 0xFFFFFF, .18f), k.c)) { g->SetStartPoint({0, 0}); g->SetEndPoint({0, 100}); g->SetOpacity(a * g_alpha); rt->FillGeometry(g_page.Get(), g); } rt->FillGeometry(g_fold.Get(), B(Mix(k.c, 0xFFFFFF, .6f), a));
-        Fill(R(17, 47, 46, 8), 0xFFFFFF, 4, .9f * a); Fill(R(17, 67, 32, 8), 0xFFFFFF, 4, .9f * a);
-    } else {
-        UINT32 lo = T.light ? 0xE9EDF3 : 0xD5DAE2; if (auto* g = Grad(0xFFFFFF, lo)) { g->SetStartPoint({0, 0}); g->SetEndPoint({0, 100}); g->SetOpacity(a * g_alpha); rt->FillGeometry(g_page.Get(), g); } if (T.light) rt->DrawGeometry(g_page.Get(), B(0xC9D0DA, a), .8f); rt->FillGeometry(g_fold.Get(), B(Mix(k.c, 0xFFFFFF, .45f), a));
-        rt->SetTransform(D2D1::Matrix3x2F(s * .75f, 0, 0, s * .75f, x, y) * world); Text(k.glyph, R(40 / .75f - 30, 43 / .75f - 30, 60, 60), fIconBig, k.c, 1); rt->SetTransform(base);
-        wstring l = ext.size() > 1 ? ext.substr(1, 5) : L""; CharUpperBuffW(l.data(), (DWORD)l.size()); if (!l.empty()) { float lw = TextW(l, f13b) + 14; auto b = R(40 - lw / 2, 70, lw, 20); Shine(b, Mix(k.c, 0xFFFFFF, .12f), k.c, 6, a); Text(l, b, f13b, 0xFFFFFF, 1); }
-    }
-    P.corners = cs; rt->SetTransform(old);
-}
-
 // ---------- the font for the real text box (Windows draws that one, so it needs the font too) ----------
 HFONT EditFont() {
     static HFONT f; static wstring of; static float at; static bool loaded;

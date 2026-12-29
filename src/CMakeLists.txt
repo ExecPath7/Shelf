@@ -1,10 +1,16 @@
 cmake_minimum_required(VERSION 3.20)
 project(Shelf LANGUAGES C CXX RC)
 set(CMAKE_CXX_STANDARD 20)
-add_executable(Shelf WIN32 main.cpp ui.cpp settings.cpp fs.cpp everything.cpp selftest.cpp zip.cpp media.cpp dups.cpp code.cpp places.cpp catch.cpp share.cpp hear.cpp update.cpp pdf.cpp miniz/miniz.c miniz/miniz_tdef.c miniz/miniz_tinfl.c miniz/miniz_zip.c app.rc)
+add_executable(Shelf WIN32 main.cpp ui.cpp icons.cpp settings.cpp fs.cpp everything.cpp selftest.cpp zip.cpp media.cpp dups.cpp code.cpp places.cpp catch.cpp share.cpp hear.cpp update.cpp pdf.cpp miniz/miniz.c miniz/miniz_tdef.c miniz/miniz_tinfl.c miniz/miniz_zip.c app.rc)
+set_source_files_properties(app.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shelf.ico;${CMAKE_CURRENT_SOURCE_DIR}/app.manifest")      # a new icon has to end up in the program too
 target_compile_definitions(Shelf PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 target_link_libraries(Shelf d2d1 dwrite dxgi dwmapi comctl32 shell32 shlwapi ole32 oleaut32 uuid advapi32 gdi32 user32 comdlg32 windowscodecs bcrypt winhttp version)
 if(MINGW)
+  # Some GCC packages bring a default manifest that clashes with app.manifest: an empty stand-in is found first.
+  file(WRITE ${CMAKE_BINARY_DIR}/nomanifest/empty.c "")
+  execute_process(COMMAND ${CMAKE_C_COMPILER} -c ${CMAKE_BINARY_DIR}/nomanifest/empty.c -o ${CMAKE_BINARY_DIR}/nomanifest/default-manifest.o COMMAND_ERROR_IS_FATAL ANY)
+  target_link_options(Shelf PRIVATE -B${CMAKE_BINARY_DIR}/nomanifest)
+  target_compile_options(Shelf PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fno-declone-ctor-dtor>)      # GCC 16 with -Os merges constructors in a way the Windows linker can't follow
   target_compile_options(Shelf PRIVATE -Os -ffunction-sections -fdata-sections -fstack-protector-strong -D_FORTIFY_SOURCE=2)
   target_link_options(Shelf PRIVATE -static -municode -s -Wl,--gc-sections,-u,_load_config_used,--dynamicbase,--nxcompat,--high-entropy-va)
   find_package(Python3 COMPONENTS Interpreter REQUIRED)

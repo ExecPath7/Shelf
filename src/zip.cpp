@@ -8,6 +8,8 @@ wstring LongPath(const wstring& p); wstring FreeName(const wstring& dir, const w
 
 static std::string U8(const wstring& s) { int n = WideCharToMultiByte(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0, nullptr, nullptr); std::string o(n, 0); WideCharToMultiByte(CP_UTF8, 0, s.data(), (int)s.size(), o.data(), n, nullptr, nullptr); return o; }
 static wstring Wide(const std::string& s, UINT cp) { int n = MultiByteToWideChar(cp, 0, s.data(), (int)s.size(), nullptr, 0); wstring o(n, 0); MultiByteToWideChar(cp, 0, s.data(), (int)s.size(), o.data(), n); return o; }
+// Macs and some tools write UTF-8 names without marking them as such. Real old names almost never happen to be valid UTF-8.
+static wstring NameIn(const std::string& s, bool marked) { return Wide(s, marked || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), (int)s.size(), nullptr, 0) ? CP_UTF8 : CP_OEMCP); }
 struct File {
     HANDLE h = INVALID_HANDLE_VALUE; bool bad = false; uint64_t pos = 0;
     File(const wstring& p, bool write) { h = CreateFileW(LongPath(p).c_str(), write ? GENERIC_WRITE : GENERIC_READ, write ? 0 : FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, write ? CREATE_ALWAYS : OPEN_EXISTING, write ? FILE_ATTRIBUTE_NORMAL : FILE_FLAG_SEQUENTIAL_SCAN, nullptr); }
@@ -86,7 +88,7 @@ static bool OpenZip(const wstring& p, const wstring& to, wstring& err) {       /
     std::string zone = Zone(p);
     for (mz_uint i = 0; i < n; i++) {
         mz_zip_reader_file_stat(&z, i, st.get()); std::string raw(mz_zip_reader_get_filename(&z, i, nullptr, 0), 0); mz_zip_reader_get_filename(&z, i, raw.data(), (mz_uint)raw.size()); while (!raw.empty() && !raw.back()) raw.pop_back();
-        wstring rel = Safe(Wide(raw, st->m_bit_flag & 0x800 ? CP_UTF8 : CP_OEMCP)); if (rel.empty()) continue;
+        wstring rel = Safe(NameIn(raw, st->m_bit_flag & 0x800)); if (rel.empty()) continue;
         if (st->m_is_directory) { MakeDirs(to, rel); continue; }
         if (auto k = rel.find_last_of(L'\\'); k != rel.npos) MakeDirs(to, rel.substr(0, k));
         wstring path = Join(to, rel); File o(path, true); if (!o.ok()) { bad++; continue; }
@@ -108,7 +110,7 @@ wstring ZipList(const wstring& p, wstring& extra) {
     File f(p, false); LARGE_INTEGER sz; mz_zip_archive z{}; if (!f.ok() || !GetFileSizeEx(f.h, &sz)) return L""; z.m_pRead = File::Read; z.m_pIO_opaque = &f; if (!mz_zip_reader_init(&z, sz.QuadPart, 0)) return L"";
     std::shared_ptr<void> end(nullptr, [&](void*) { mz_zip_reader_end(&z); }); auto st = std::make_unique<mz_zip_archive_file_stat>(); mz_uint n = mz_zip_reader_get_num_files(&z); int files = 0; uint64_t all = 0; wstring s;
     for (mz_uint i = 0; i < n; i++) {
-        if (!mz_zip_reader_file_stat(&z, i, st.get())) break; if (!st->m_is_directory) files++, all += st->m_uncomp_size; if (i >= 1000) continue; std::string raw(st->m_filename); wstring name = Wide(raw, st->m_bit_flag & 0x800 ? CP_UTF8 : CP_OEMCP);
+        if (!mz_zip_reader_file_stat(&z, i, st.get())) break; if (!st->m_is_directory) files++, all += st->m_uncomp_size; if (i >= 1000) continue; std::string raw(st->m_filename); wstring name = NameIn(raw, st->m_bit_flag & 0x800);
         for (auto& c : name) if (c < 32) c = L'_'; s += name; if (!st->m_is_directory) s += L"    " + Bytes((double)st->m_uncomp_size); if (st->m_is_encrypted) s += L"    (password)"; s += L"\n";
     }
     if (n > 1000) s += F(L"and %u more\n", n - 1000); extra = (files == 1 ? wstring(L"1 file") : F(L"%d files", files)) + L", " + Bytes((double)all) + L" unpacked"; return s;

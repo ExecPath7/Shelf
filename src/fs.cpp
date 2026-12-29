@@ -107,16 +107,14 @@ void ListAsync(const wstring& path, unsigned gen, bool hidden, int sort, bool de
         if (!PostMessageW(g_wnd, M_LISTED, 0, (LPARAM)r)) delete r;
     }).detach();
 }
-static std::atomic<unsigned> g_scan{0};
-void StopScan() { g_scan++; }
 void ScanAsync(std::vector<wstring> roots, const wstring& text, const wstring& exts, unsigned gen) {
-    unsigned me = ++g_scan;
+    g_listing[gen & 4095] = true; auto go = [gen] { return g_listing[gen & 4095].load(); };      // each search has its own switch, so other tabs and the other half keep theirs
     std::thread([=] {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
         std::vector<wstring> words; { size_t i = 0; while (i < text.size()) { auto j = text.find(L' ', i); if (j == text.npos) j = text.size(); if (j > i) words.push_back(text.substr(i, j - i)); i = j + 1; } }
         std::deque<wstring> todo(roots.begin(), roots.end()); auto* f = new Found{gen}; uint64_t n = 0; ULONGLONG last = GetTickCount64();
         auto send = [&](bool done) { f->total = n; f->done = done; if (!PostMessageW(g_wnd, M_FOUND, 0, (LPARAM)f)) delete f; f = done ? nullptr : new Found{gen}; last = GetTickCount64(); };
-        while (!todo.empty() && g_scan == me && n < 5000) {
+        while (!todo.empty() && go() && n < 5000) {
             wstring dir = std::move(todo.front()); todo.pop_front(); WIN32_FIND_DATAW d;
             HANDLE h = FindFirstFileExW(Long(Join(dir, L"*")).c_str(), FindExInfoBasic, &d, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH); if (h == INVALID_HANDLE_VALUE) continue;
             do {
@@ -126,10 +124,10 @@ void ScanAsync(std::vector<wstring> roots, const wstring& text, const wstring& e
                 bool ok = exts == L"\\" ? folder : exts.empty() || (!folder && !Ext(d.cFileName).empty() && (exts + L";").find(Ext(d.cFileName).substr(1) + L";") != wstring::npos);
                 for (auto& w : words) if (ok) ok = FindStringOrdinal(FIND_FROMSTART, d.cFileName, -1, w.c_str(), (int)w.size(), TRUE) >= 0;
                 if (ok) { f->items.push_back(FromFind(d, dir)); n++; }
-            } while (FindNextFileW(h, &d) && g_scan == me);
+            } while (FindNextFileW(h, &d) && go());
             FindClose(h); if (GetTickCount64() - last > 150) send(false);
         }
-        if (g_scan == me) send(true); else delete f;
+        if (go()) send(true); else delete f;
     }).detach();
 }
 void DrivesAsync() {
@@ -268,7 +266,7 @@ std::shared_ptr<const Pixels> FileIcon(const Ent& e, bool big) {
 }
 bool HasThumb(const Ent& e) {
     static const std::set<wstring> s{L".jpg", L".jpeg", L".png", L".gif", L".bmp", L".webp", L".tif", L".tiff", L".heic", L".heif", L".avif", L".jxl", L".cr2", L".cr3", L".nef", L".arw", L".dng", L".raf", L".svg", L".psd", L".jfif",
-        L".mp4", L".mkv", L".mov", L".avi", L".webm", L".wmv", L".m4v", L".mpg", L".mpeg", L".ts", L".pdf", L".docx", L".pptx", L".xlsx", L".blend", L".stl", L".3mf", L".glb", L".mp3", L".flac", L".m4a", L".epub"};
+        L".mp4", L".mkv", L".mov", L".avi", L".webm", L".wmv", L".m4v", L".mpg", L".mpeg", L".pdf", L".docx", L".pptx", L".xlsx", L".blend", L".stl", L".3mf", L".glb", L".mp3", L".flac", L".m4a", L".epub"};
     return !e.folder() && s.count(Ext(e.name)) && !(e.attr & (FILE_ATTRIBUTE_OFFLINE | 0x400000));      // never pull a cloud file down just to draw it
 }
 std::shared_ptr<const Pixels> Thumb(const Ent& e, int px) { return HasThumb(e) ? Fetch({F(L"t%d:%llu:", px, e.time) + e.path(), e.path(), 0, px, true, true}) : nullptr; }
@@ -289,7 +287,7 @@ static bool Binary(const std::string& s) { for (unsigned char c : s) if (!c) ret
 void DetailAsync(const Ent& e) {
     std::thread([=] {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        auto* d = new Detail{e.path()}; static const std::set<wstring> known{L".txt", L".md", L".log", L".ini", L".cfg", L".conf", L".json", L".xml", L".yml", L".yaml", L".csv", L".tsv", L".c", L".cpp", L".h", L".hpp", L".cs", L".py", L".js", L".ts", L".tsx", L".jsx", L".html", L".htm", L".css", L".lua", L".luau", L".rs", L".go", L".java", L".kt", L".swift", L".sh", L".ps1", L".cmd", L".bat", L".reg", L".sql", L".toml", L".srt", L".gitignore", L".rc", L".cmake", L".vbs", L".inf", L".nfo"};
+        auto* d = new Detail{e.path()}; static const std::set<wstring> known{L".txt", L".md", L".log", L".ini", L".cfg", L".conf", L".json", L".xml", L".yml", L".yaml", L".csv", L".tsv", L".c", L".cpp", L".h", L".hpp", L".cs", L".py", L".js", L".ts", L".tsx", L".jsx", L".html", L".htm", L".css", L".lua", L".luau", L".rs", L".go", L".java", L".kt", L".swift", L".sh", L".ps1", L".cmd", L".bat", L".reg", L".sql", L".toml", L".srt", L".gitignore", L".rc", L".cmake", L".vbs", L".inf", L".nfo", L".scss", L".less", L".vue", L".svelte", L".dart", L".gradle", L".properties", L".env", L".csproj", L".vcxproj", L".sln", L".tex", L".r", L".pl", L".php", L".rb", L".glsl", L".hlsl", L".diff", L".patch", L".vtt", L".ass", L".m3u", L".m3u8"};
         wstring x = Ext(e.name);
         if (e.folder()) {
             WIN32_FIND_DATAW f; int dirs = 0, files = 0; HANDLE h = FindFirstFileExW(Long(Join(e.path(), L"*")).c_str(), FindExInfoBasic, &f, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
@@ -384,6 +382,18 @@ void RunOp(Op op) {
         if (!PostMessageW(g_wnd, M_OPDONE, 0, (LPARAM)r)) delete r;
         OleUninitialize();
     }).detach();
+}
+
+// ---------- read-only ----------
+bool Lockable(const Ent& e) { return !e.folder() && e.real.empty() && !Special(e.dir) && !InBin(e.path()); }
+Locked SetReadOnly(const std::vector<wstring>& p, bool on) {
+    Locked r; for (auto& x : p) {
+        wstring l = Long(x); DWORD a = GetFileAttributesW(l.c_str()), e = 0; if (a == INVALID_FILE_ATTRIBUTES) e = GetLastError(); else if (a & FILE_ATTRIBUTE_DIRECTORY || !(a & FILE_ATTRIBUTE_READONLY) == !on) continue;
+        else { DWORD to = on ? (a & ~FILE_ATTRIBUTE_NORMAL) | FILE_ATTRIBUTE_READONLY : a & ~FILE_ATTRIBUTE_READONLY; if (!SetFileAttributesW(l.c_str(), to ? to : FILE_ATTRIBUTE_NORMAL)) e = GetLastError(); }
+        if (!e) { r.changed.push_back(x); SHChangeNotify(SHCNE_ATTRIBUTES, SHCNF_PATHW, x.c_str(), nullptr); continue; }
+        if (!r.refused++) r.why = e == ERROR_ACCESS_DENIED ? L"Windows doesn't let your account change " : e == ERROR_WRITE_PROTECT ? L"The drive is write-protected, so Windows can't change " : e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ? L"Windows can't find " : L"Windows couldn't change ";
+    }
+    if (r.refused) r.why += r.refused > 1 ? F(L"%d of these files.", r.refused) : p.size() > 1 ? wstring(L"one of these files.") : L"\x201C" + Leaf(p[0]) + L"\x201D."; return r;
 }
 
 // ---------- clipboard, in the same form Windows Explorer uses, so copy and paste work between the two ----------
@@ -537,7 +547,7 @@ struct DropIn : IDropTarget {
         for (auto& f : files) { if (!lstrcmpiW(f.c_str(), to.c_str())) return DROPEFFECT_NONE; wstring in = f + L"\\"; if (to.size() >= in.size() && !_wcsnicmp(to.c_str(), in.c_str(), in.size())) return DROPEFFECT_NONE; }   // a folder can't go inside itself
         bool same = !lstrcmpiW(Parent(files[0]).c_str(), to.c_str()), ctrl = keys & MK_CONTROL, shift = keys & MK_SHIFT; if ((keys & 0x20 || (ctrl && shift)) && ok & DROPEFFECT_LINK) return DROPEFFECT_LINK; if (IsBin(to)) return DROPEFFECT_MOVE;
         if (same && !ctrl) return DROPEFFECT_NONE;
-        bool disk = files[0].size() > 1 && to.size() > 1 && towupper(files[0][0]) == towupper(to[0]) && files[0][1] == to[1];
+        auto root = [](const wstring& p) { if (!p.starts_with(L"\\\\")) return p.substr(0, 2); auto k = p.find(L'\\', 2); return k == p.npos ? p : p.substr(0, p.find(L'\\', k + 1)); }; bool disk = files[0].size() > 1 && to.size() > 1 && Low(root(files[0])) == Low(root(to));
         DWORD e = ctrl ? DROPEFFECT_COPY : shift || disk ? DROPEFFECT_MOVE : DROPEFFECT_COPY; return e & ok ? e : ok & DROPEFFECT_COPY;
     }
     HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* d, DWORD k, POINTL pt, DWORD* e) override { data = d; files = Dropped(d); wstring to; DropHover(true); *e = Choose(k, pt, *e, to); POINT p{pt.x, pt.y}; if (help) help->DragEnter(g_wnd, d, &p, *e); return S_OK; }

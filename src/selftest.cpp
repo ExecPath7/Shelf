@@ -7,6 +7,7 @@
 #include "miniz/miniz.h"
 #include <cstdio>
 #include <shlwapi.h>
+#include <sddl.h>
 static FILE* g_out; static int g_bad, g_good;
 static void Say(bool ok, const wchar_t* what, const wstring& more = L"") { (ok ? g_good : g_bad)++; wstring s = wstring(ok ? L"PASS  " : L"FAIL  ") + what + (more.empty() ? L"" : L"   (" + more + L")"); char b[2000]; int n = WideCharToMultiByte(CP_UTF8, 0, s.c_str(), -1, b, 2000, nullptr, nullptr); if (n) fprintf(g_out, "%s\r\n", b); fflush(g_out); }
 static EvReply g_rep; static bool g_got; static Listed* g_listed; static std::vector<Drive>* g_dr; static Detail* g_det; static Zipped* g_zip; static DupFound* g_dup;
@@ -44,6 +45,15 @@ int SelfTest(const wstring& report) {
         wstring w = Join(s1, L"Whole"); CreateDirectoryW(w.c_str(), nullptr); Put(Join(w, L"1.txt"), "1"); Put(Join(w, L"2.txt"), "2"); e = Do({Op::Copy, {w}, s2}); Say(e.ok && e.made.size() == 1 && e.count == 1, L"copy a whole folder", F(L"%d counted, %d to undo", e.count, (int)e.made.size())); e = Do({Op::Delete, {w}}); Say(e.ok && e.made.size() == 1 && e.count == 1 && !Exists(w), L"delete a whole folder", F(L"%d counted", e.count));
     }
     Op ev{Op::Delete, {gone}}; ev.forever = true; d = Do(ev); Say(d.ok && !Exists(gone) && !RestoreDeleted({gone}), L"delete for good");
+    {   // read-only: on and off, only for real files, and clear words when Windows refuses
+        wstring rd = Join(root, L"read-only"), r1 = Join(rd, L"a.txt"), r2 = Join(rd, L"b.txt"), in = Join(rd, L"folder"); CreateDirectoryW(rd.c_str(), nullptr); CreateDirectoryW(in.c_str(), nullptr); Put(r1, "1"); Put(r2, "2"); SetFileAttributesW(r2.c_str(), FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN);
+        auto locked = [](const wstring& p) { return (GetFileAttributesW(p.c_str()) & FILE_ATTRIBUTE_READONLY) != 0; }; auto writes = [](const wstring& p) { HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr); if (h == INVALID_HANDLE_VALUE) return false; CloseHandle(h); return true; };
+        auto on = SetReadOnly({r1, r2, in}, true); bool good = on.changed == std::vector<wstring>{r1} && !on.refused && locked(r1) && locked(r2) && !locked(in) && !writes(r1); auto undo = SetReadOnly(on.changed, false); Say(good && undo.changed.size() == 1 && !locked(r1) && writes(r1) && locked(r2), L"read-only for several files, and undo", F(L"%d changed", (int)on.changed.size()));
+        auto off = SetReadOnly({r1, r2}, false); Say(off.changed == std::vector<wstring>{r2} && !off.refused && GetFileAttributesW(r2.c_str()) & FILE_ATTRIBUTE_HIDDEN && writes(r2), L"read-only off, and a hidden file stays hidden");
+        Ent e; e.name = L"a.txt"; e.dir = rd; bool plain = Lockable(e); e.attr = FILE_ATTRIBUTE_DIRECTORY; bool dir = Lockable(e); e.attr = 0; e.real = L"C:\\$Recycle.Bin\\S-1\\$RABCDEF.txt"; bool bin = Lockable(e); e.real.clear(); e.dir = L"C:\\$Recycle.Bin\\S-1"; bool found = Lockable(e); e.dir = Join(rd, L"x.zip"); KnowPlace(e.dir, L"x.zip", rd); bool zip = Lockable(e); Say(plain && !dir && !bin && !found && !zip, L"no read-only for folders, the Recycle Bin and inside ZIPs");
+        auto rights = [&](const wchar_t* s) { PSECURITY_DESCRIPTOR d = nullptr; bool ok = ConvertStringSecurityDescriptorToSecurityDescriptorW(s, SDDL_REVISION_1, &d, nullptr) && SetFileSecurityW(r1.c_str(), DACL_SECURITY_INFORMATION, d); LocalFree(d); return ok; };
+        bool shut = rights(L"D:P"); auto no = SetReadOnly({r1}, true); auto lost = SetReadOnly({Join(rd, L"nothing here.txt")}, true); bool open = rights(L"D:(A;;FA;;;WD)"); Say(shut && open && no.changed.empty() && no.refused == 1 && no.why.find(L"a.txt") != wstring::npos && lost.refused == 1 && !locked(r1), L"read-only when Windows refuses", no.why);
+    }
 
     { wstring a1 = Join(root, L"IMG 1.jpg"), a2 = Join(root, L"IMG 2.jpg"); Put(a1, "1"); Put(a2, "2"); Op o{Op::Rename, {a1, a2}}; o.names = {L"Trip 01.jpg", L"Trip 02.jpg"}; d = Do(o); Say(d.ok && d.made.size() == 2 && Exists(Join(root, L"Trip 01.jpg")) && Exists(Join(root, L"Trip 02.jpg")), L"rename several at once", F(L"%d", (int)d.made.size())); }
     { wstring zd = Join(root, L"zip"), in = Join(zd, L"\x05EA\x05D9\x05E7\x05D9\x05D9\x05D4"), he2 = Join(zd, L"\x05E9\x05DC\x05D5\x05DD.txt"); CreateDirectoryW(zd.c_str(), nullptr); CreateDirectoryW(in.c_str(), nullptr); CreateDirectoryW(Join(in, L"empty").c_str(), nullptr);
